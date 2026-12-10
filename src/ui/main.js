@@ -9,9 +9,12 @@ import { fmtAether, fmtAmount, fmtDelta, fmtSilver, fmtSilverRate, fmtSpeed } fr
 import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
 import { PALETTE, drawIcon, drawMark } from './icons.js';
 import { drawItem } from './items.js';
-import { CHOICES, loadSettings, saveSettings } from './settings.js';
+import { loadSettings, saveSettings } from './settings.js';
 import { initAudio, setVolume, sfx } from './sound.js';
 
+// ②で決めた：刻みは 8/秒（D1）、1マス 24px で大きさは変えない（D4、ホイールは持ち替えに）
+const TICK_RATE = 8;
+const CELL = 24;
 const TRIAL_W = 40;
 const TRIAL_H = 22;
 const SPEEDS = [1, 2, 4];
@@ -31,7 +34,7 @@ setVolume(settings.volume, settings.mute);
 
 const state = {
   world: null,
-  cs: settings.cell,
+  cs: CELL,
   ox: 0,
   oy: 0,
   paused: false,
@@ -53,7 +56,7 @@ const state = {
 
 // ---- 工房 ----
 function trialWorld(sample) {
-  const w = createWorld(TRIAL_W, TRIAL_H, { beatLen: settings.beatLen, coins: 500 });
+  const w = createWorld(TRIAL_W, TRIAL_H, { coins: 500 });
   for (let x = 0; x < w.W; x++) w.f[idx(w, x, w.H - 1)] = { t: 'wall' };
   for (let y = 0; y < w.H; y++) {
     w.f[idx(w, 0, y)] = { t: 'wall' };
@@ -280,28 +283,27 @@ canvas.addEventListener('pointerup', (e) => {
 canvas.addEventListener('pointerleave', () => {
   state.hover = null;
 });
-canvas.addEventListener(
-  'wheel',
-  (e) => {
-    e.preventDefault();
-    const sizes = CHOICES.cell;
-    const k = sizes.indexOf(state.cs);
-    const nk = Math.max(0, Math.min(sizes.length - 1, k + (e.deltaY < 0 ? 1 : -1)));
-    if (nk === k) return;
-    const r = canvas.getBoundingClientRect();
-    const px = e.clientX - r.left;
-    const py = e.clientY - r.top;
-    const wx = (px - state.ox) / state.cs;
-    const wy = (py - state.oy) / state.cs;
-    state.cs = sizes[nk];
-    settings.cell = state.cs;
-    saveSettings(settings);
-    state.ox = px - wx * state.cs;
-    state.oy = py - wy * state.cs;
-    clampView();
-  },
-  { passive: false },
-);
+// ホイール：今のタブの中で、手に持つ物を前後に持ち替える（1〜9 と同じ並び）
+let wheelAcc = 0;
+function onWheel(e) {
+  e.preventDefault();
+  if (!$('#modal').hidden) return;
+  wheelAcc += e.deltaY;
+  if (Math.abs(wheelAcc) < 40) return; // タッチパッドの細かい回しをまとめる
+  const step = wheelAcc > 0 ? 1 : -1;
+  wheelAcc = 0;
+  cycleHand(step);
+}
+function cycleHand(step) {
+  const list = TABS[state.tab].list;
+  const h = state.hand;
+  let k = h && h.kind === state.tab ? list.indexOf(h.id) + step : step > 0 ? 0 : list.length - 1;
+  k = (k + list.length) % list.length;
+  selectHand({ kind: state.tab, id: list[k] });
+  sfx.place();
+}
+canvas.addEventListener('wheel', onWheel, { passive: false });
+$('#hand').addEventListener('wheel', onWheel, { passive: false });
 
 window.addEventListener('keydown', (e) => {
   const k = e.key;
@@ -377,7 +379,6 @@ function cycleOverlay() {
 
 function doTick() {
   const w = state.world;
-  w.beatLen = settings.beatLen;
   for (let i = 0; i < w.c.length; i++) {
     const c = w.c[i];
     if (c && solidLike(c)) c.pi = i;
@@ -393,7 +394,7 @@ function doTick() {
   if (beat && settings.beatSound && w.f.some((f) => f?.t === 'alc' && f.wt === w.tick - 1)) sfx.beat();
   if (beat) {
     state.rate.push([w.tick, w.stats.earned]);
-    while (state.rate.length > 2 && state.rate[0][0] < w.tick - 30 * settings.tickRate) state.rate.shift();
+    while (state.rate.length > 2 && state.rate[0][0] < w.tick - 30 * TICK_RATE) state.rate.shift();
   }
 }
 
@@ -417,7 +418,7 @@ function frame(t) {
   if (state.keys.size) clampView();
 
   if (!state.paused) {
-    const interval = 1000 / (settings.tickRate * state.speed);
+    const interval = 1000 / (TICK_RATE * state.speed);
     state.acc += dt;
     let n = 0;
     while (state.acc >= interval && n < 8) {
@@ -440,8 +441,6 @@ function render(time) {
   drawBoard(ctx, state.world, view, {
     alpha: state.alpha,
     overlay: state.overlay,
-    aetherLook: settings.aetherLook,
-    fluidNumbers: settings.fluidNumbers,
     time,
   });
   const cs = state.cs;
@@ -509,7 +508,7 @@ function updateTop() {
   if (r.length >= 2) {
     const [t0, e0] = r[0];
     const [t1, e1] = r[r.length - 1];
-    if (t1 > t0) perMin = ((e1 - e0) / (t1 - t0)) * settings.tickRate * 60;
+    if (t1 > t0) perMin = ((e1 - e0) / (t1 - t0)) * TICK_RATE * 60;
   }
   $('#rate').textContent = fmtSilverRate(perMin);
   const pips = $('#beat').children;
@@ -579,6 +578,7 @@ function renderSlots() {
       selectHand({ kind: state.tab, id });
     });
     box.append(b);
+    if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // ホイールで持ち替えたとき見える所へ
   });
   // 仕入れ口を持っているときは、落とす素を選ぶ
   const sub = $('#sub');
@@ -1036,25 +1036,12 @@ function settingsWindow() {
   out.push(vol);
   group('音', '', 'mute', [false, true], ['鳴らす', '切る']);
   group('拍の音', '仕掛けが働いた拍に小さく鳴る', 'beatSound', [true, false], ['鳴らす', '切る']);
-  const h = document.createElement('h3');
-  h.textContent = '試作で選ぶ物（決めたら消す）';
-  out.push(h);
-  group('D1 刻みの速さ', '×1 のとき、1秒に進む刻み', 'tickRate', CHOICES.tickRate, CHOICES.tickRate.map((v) => `${v}`));
-  group('D2 拍の長さ', '何刻みで1拍か', 'beatLen', CHOICES.beatLen, CHOICES.beatLen.map((v) => `${v}刻み`));
-  group('D3 液体の量', '', 'fluidNumbers', [false, true], ['水面の高さだけ', '数字も']);
-  group('D4 1マスの大きさ', 'ホイールでも変えられる', 'cell', CHOICES.cell, CHOICES.cell.map((v) => `${v}`));
-  group('D5 エーテルの見え方', '', 'aetherLook', CHOICES.aetherLook, ['紫の濃さ', '光る点']);
   out.push(p('muted', `版 ${VERSION}`));
   openModal('設定', out);
 }
 
 function applySettings(key) {
   if (key === 'volume' || key === 'mute') setVolume(settings.volume, settings.mute);
-  if (key === 'beatLen') state.world.beatLen = settings.beatLen;
-  if (key === 'cell') {
-    state.cs = settings.cell;
-    clampView();
-  }
 }
 
 // ---- つなぐ ----

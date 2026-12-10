@@ -251,16 +251,33 @@ test('茎は上の液体を押し上げて伸びる', () => {
   assert.equal(at(w, 1, 0).id, 'mglass');
 });
 
-test('角笛は口の前を、ふさがるか穴の上まですべらせる。売り口に入れば売れる', () => {
+test('角笛は口の前を射出し、1刻みに1マス進む。売り口に入れば売れる。穴の上で止まって落ちる', () => {
   const w = fromLayout(`
     # エ . . . . #
     # *笛> 茎 . . 売 #
     # # # # # # #
   `);
   const c0 = w.coins;
-  step(w);
+  step(w); // 射出ですぐ1マス
+  assert.equal(at(w, 3, 1)?.id, 'stem');
+  step(w); // 次の刻みにもう1マス
+  assert.equal(at(w, 4, 1)?.id, 'stem');
+  step(w); // 売り口へ
   assert.equal(w.coins, c0 + 2);
   assert.equal(totals(w).stem, undefined);
+
+  // 前の物でふさがれば待ち、空いたらまた進む
+  const q = fromLayout(`
+    # エ . . . . #
+    # *笛> 茎 . 茎 . #
+    # # # # # # #
+  `);
+  step(q);
+  step(q);
+  assert.equal(at(q, 3, 1)?.id, 'stem'); // (4,1)の茎に当たって待つ
+  q.c[idx(q, 4, 1)] = null;
+  step(q);
+  assert.equal(at(q, 4, 1)?.id, 'stem');
 
   const h = fromLayout(`
     # エ . . . . #

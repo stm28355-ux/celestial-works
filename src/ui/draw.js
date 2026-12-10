@@ -358,26 +358,10 @@ function drawFluid(ctx, c, px, py, cs, o, w, i) {
       ctx.restore();
       return;
     }
-    if (o.aetherLook === 'dots') {
-      // 点の数＝使える量（1〜8）
-      const n = Math.min(8, Math.floor(u));
-      ctx.fillStyle = 'rgba(155,110,240,0.12)';
-      ctx.fillRect(px, py, cs, cs);
-      for (let k = 0; k < n; k++) {
-        const gx = (k % 3) + 0.5;
-        const gy = Math.floor(k / 3) + 0.5;
-        const tw = 0.6 + 0.4 * Math.sin(o.time * 3 + i * 1.7 + k);
-        ctx.fillStyle = `rgba(226,206,255,${0.6 + 0.4 * tw})`;
-        ctx.beginPath();
-        ctx.arc(px + (gx / 3) * cs, py + (gy / 3) * cs, Math.max(1.5, cs * 0.1), 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else {
-      // 濃さは3段：1、2〜4、5〜8
-      const level = u < 2 ? 0.24 : u < 5 ? 0.44 : 0.66;
-      ctx.fillStyle = `rgba(155,110,240,${level})`;
-      ctx.fillRect(px, py, cs, cs);
-    }
+    // 紫の濃さ（D5）。3段：1、2〜4、5〜8
+    const level = u < 2 ? 0.24 : u < 5 ? 0.44 : 0.66;
+    ctx.fillStyle = `rgba(155,110,240,${level})`;
+    ctx.fillRect(px, py, cs, cs);
     return;
   }
   if (ITEMS[c.id].phase === 'gas') {
@@ -393,7 +377,6 @@ function drawFluid(ctx, c, px, py, cs, o, w, i) {
       ctx.arc(px + cs * (dx + 0.03 * Math.sin(t)), py + cs * dy, cs * r * (0.6 + a * 0.4), 0, Math.PI * 2);
       ctx.fill();
     }
-    if (o.fluidNumbers && c.amt < FLUID_FULL) amountText(ctx, c.amt, px, py, cs);
     return;
   }
   // 液体：上も同じ液体なら満たして描く（つながって見える）
@@ -406,7 +389,7 @@ function drawFluid(ctx, c, px, py, cs, o, w, i) {
     ctx.fillStyle = col.top;
     ctx.fillRect(px, py + cs - h, cs, Math.max(1, cs * 0.08));
   }
-  if (o.fluidNumbers && c.amt < FLUID_FULL) amountText(ctx, c.amt, px, py, cs);
+  // 量の数字は出さない（D3：水面の高さだけ。量は「見え方：量」で見る）
 }
 
 function amountText(ctx, n, px, py, cs) {

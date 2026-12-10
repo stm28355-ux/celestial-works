@@ -2,7 +2,7 @@
 //
 // 1刻みの中の順
 //   1. 拍の刻みなら、錬金素材が働く：消える → 変わる → 増える → 動かす
-//   2. 落ちる（固体・粉・素の錬金素材。下の行から1マス）
+//   2. 落ちる（固体・粉・素の錬金素材。下の行から1マス）。角笛に射出された物は、支えがあれば横へ1マス
 //   3. 流れる（液体）
 //   4. 広がる（気体は昇り、エーテルは上下左右へ）
 //   5. 拍の刻みなら、道具が出す（仕入れ口・倉庫）
@@ -373,27 +373,18 @@ function applyPair(w, p, changed) {
   noteMade(w, p.out);
 }
 
-// 角笛：口の前の物を、ふさがるまで横へすべらせる
-function slide(w, m, dir) {
+// 角笛：口の前の物を横へ射出する。すぐ1マス進み、その後は落ちるのと同じく1刻みに1マス進む（slidePhase）
+// 先に canSlide で、1マスは進めると確かめてから呼ぶ
+function launch(w, m, dir) {
   const c = w.c[m];
-  let pos = m;
-  let moved = false;
-  for (let k = 0; k < w.W; k++) {
-    const x = pos % w.W;
-    if (x + dir < 0 || x + dir >= w.W) break;
-    const nxt = pos + dir;
-    if (w.f[nxt] && w.f[nxt].t === 'tool' && receive(w, nxt, c)) {
-      w.c[pos] = null;
-      return true;
-    }
-    if (!enterSolid(w, pos, nxt)) break;
-    pos = nxt;
-    moved = true;
-    // 下に支えが無ければ、そこで止まって落ちる
-    const below = pos + w.W;
-    if (below < w.c.length && !w.f[below] && !isSolidLike(w.c[below])) break;
+  c.vx = dir;
+  const j = m + dir;
+  if (w.f[j]?.t === 'tool' && receive(w, j, c)) {
+    w.c[m] = null;
+    return;
   }
-  return moved;
+  if (!enterSolid(w, m, j)) return;
+  if (!supported(w, j, null)) c.vx = 0;
 }
 
 // 1マスでもすべらせられるか（中身は変えない）
@@ -439,6 +430,7 @@ function lift(w, cells) {
     w.c[q] = c;
     w.c[p] = null;
     c.mv = w.tick;
+    c.vx = 0;
     moved = true;
   }
   return moved;
@@ -741,7 +733,7 @@ function beatPhase(w, held) {
         continue;
       }
       if (!power(w, i, f)) continue;
-      slide(w, m, f.dir);
+      launch(w, m, f.dir);
     } else if (f.m === 'pegasus') {
       const cells = featherColumn(w, i);
       const load = cells.some((k) => isSolidLike(w.c[k]) && runeOK(f, w.c[k]));
@@ -764,8 +756,8 @@ function beatPhase(w, held) {
       const x = i % w.W;
       if (x + c.dir < 0 || x + c.dir >= w.W) continue;
       const m = i + c.dir;
-      if (!isSolidLike(w.c[m])) continue;
-      slide(w, m, c.dir);
+      if (!isSolidLike(w.c[m]) || w.c[m].att === w.tick || !canSlide(w, m, c.dir)) continue; // 押せるまで待つ
+      launch(w, m, c.dir);
       gone(i);
     } else if (c.re === 'pegasus') {
       const cells = featherColumn(w, i);
@@ -862,7 +854,10 @@ function fallPhase(w, held) {
       const c = w.c[i];
       if (!isSolidLike(c) || c.mv === w.tick || c.att === w.tick || held.has(i)) continue;
       const j = i + W;
-      if (enterSolid(w, i, j)) continue;
+      if (enterSolid(w, i, j)) {
+        c.vx = 0; // 落ちたら横へは進まない（穴の上で止まって落ちる）
+        continue;
+      }
       const fj = w.f[j];
       if (fj && fj.t === 'tool') {
         if (receive(w, j, c)) {
@@ -887,6 +882,44 @@ function fallPhase(w, held) {
             break;
           }
         }
+      }
+    }
+  }
+}
+
+// ---- 射出された物が横へ進む（1刻みに1マス） ----
+// 支えがあるあいだ進む。前の物でふさがれば待って、空いたらまた進む（並んで運ばれる）。
+// 壁などの据え付けの物に当たれば止まる。受け取る道具に入れば渡す。支えの無いマスに来たら止まり、次の刻みに落ちる
+function supported(w, i, held) {
+  if (held ? held.has(i) : heldBy(w, i)) return true;
+  const j = i + w.W;
+  if (j >= w.c.length) return true;
+  return !!w.f[j] || isSolidLike(w.c[j]);
+}
+function slidePhase(w, held) {
+  const { W, H } = w;
+  for (const dir of [1, -1]) {
+    for (let y = 0; y < H; y++) {
+      // 進む向きの先から順に動かす（並んだ物が詰まらずに進む）
+      for (let k = 0; k < W; k++) {
+        const x = dir > 0 ? W - 1 - k : k;
+        const i = y * W + x;
+        const c = w.c[i];
+        if (!isSolidLike(c) || c.vx !== dir || c.mv === w.tick) continue;
+        if (c.att === w.tick || !supported(w, i, held) || x + dir < 0 || x + dir >= W) {
+          c.vx = 0;
+          continue;
+        }
+        const j = i + dir;
+        if (w.f[j]?.t === 'tool' && receive(w, j, c)) {
+          w.c[i] = null;
+          continue;
+        }
+        if (!enterSolid(w, i, j)) {
+          if (w.f[j]) c.vx = 0; // 据え付けの物に当たって止まる。前の物なら待つ
+          continue;
+        }
+        if (!supported(w, j, held)) c.vx = 0;
       }
     }
   }
@@ -1056,6 +1089,16 @@ function markAttached(w) {
   }
 }
 
+// i が羽に支えられているか（拍の中で使う。heldCells と同じ決まり）
+function heldBy(w, i) {
+  for (let k = i + w.W, n = 0; k < w.c.length && n < FEATHER_RANGE; k += w.W, n++) {
+    const f = w.f[k];
+    if (!f) continue;
+    return f.t === 'alc' && f.m === 'pegasus' && f.st !== 'starve';
+  }
+  return false;
+}
+
 function heldCells(w) {
   const held = new Set();
   for (let i = 0; i < w.f.length; i++) {
@@ -1094,6 +1137,7 @@ export function step(w) {
   }
   const held = heldCells(w);
   fallPhase(w, held);
+  slidePhase(w, held);
   flowPhase(w);
   gasPhase(w);
   if (beat) toolPhase(w);
