@@ -376,3 +376,78 @@ test('同じ配置は必ず同じ結果になる', () => {
   assert.equal(toLayout(a), toLayout(b));
   assert.deepEqual(a.stats, b.stats);
 });
+
+test('動かせない角笛・上げられない羽・口のふさがった泉は、エーテルを使わず「つかえ」', () => {
+  const horn = fromLayout(`
+    # エ . #
+    # *笛> 茎 #
+    # # # #
+  `);
+  run(horn, 4 * 3);
+  assert.equal(horn.stats.aetherUsed, 0);
+  assert.equal(fx(horn, 1, 1).st, 'jam');
+  assert.equal(at(horn, 2, 1)?.id, 'stem');
+
+  const feather = fromLayout(`
+    # . # #
+    # . # #
+    # . # #
+    # 茎 # #
+    # *羽 エ #
+    # # # #
+  `);
+  run(feather, 4 * 6);
+  assert.equal(at(feather, 1, 0)?.id, 'stem'); // 上で支えたまま
+  assert.equal(feather.stats.aetherUsed, 6); // 3回上げた分だけ
+  assert.equal(fx(feather, 1, 4).st, 'jam');
+
+  const spring = fromLayout(`
+    # エ # #
+    # *玉> # #
+    # # # #
+  `);
+  run(spring, 4 * 3);
+  assert.equal(spring.stats.aetherUsed, 0);
+  assert.equal(fx(spring, 1, 1).st, 'jam');
+});
+
+test('源は隣の仕掛けに力を渡すだけで、マスにエーテルを出さない', () => {
+  const w = fromLayout(`
+    # . . . #
+    # 源 *火 氷 #
+    # # # # #
+  `);
+  run(w, 4);
+  assert.equal(totals(w).aether, undefined);
+  assert.equal(at(w, 3, 1)?.id, 'water'); // 1拍目で氷が水に
+  assert.equal(fx(w, 2, 1).st, 'work');
+});
+
+test('倉庫は真下の売り口へ直に渡す。真下が壁ならつかえ。出す物が無ければ待つ', () => {
+  const w = fromLayout(`
+    倉 倉 倉
+    売 # .
+    # # #
+  `);
+  fx(w, 0, 0).out = 'stem';
+  fx(w, 0, 0).endless = true;
+  fx(w, 1, 0).out = 'stem';
+  fx(w, 1, 0).endless = true;
+  const c0 = w.coins;
+  run(w, 4 * 3);
+  assert.equal(w.coins, c0 + 6);
+  assert.equal(fx(w, 1, 0).st, 'jam');
+  assert.equal(fx(w, 2, 0).st, 'idle');
+});
+
+test('炉は、たまったエーテルの出口が無いと「つかえ」', () => {
+  const w = fromLayout(`
+    # 繊 #
+    源 *火 #
+    # # #
+  `);
+  run(w, 4 * 3);
+  assert.equal(at(w, 1, 0)?.id, 'ash');
+  assert.equal(fx(w, 1, 1).st, 'jam');
+  assert.ok(fx(w, 1, 1).buf > 0);
+});

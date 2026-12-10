@@ -79,6 +79,12 @@ export const FLUID_FULL = 8; // 1マスの量の上限。8 で1つ分
 // 細かく持つと、隣と差の半分ずつ動かしても遠くまで届く（電力のように通り道を伝う）
 export const AE = 8;
 export const AETHER_MAX = AE * FLUID_FULL;
+// エーテルが広がる回数（1拍に）。1刻みには ceil(これ÷拍の長さ) 回。
+// 仕掛けは1拍ごとにエーテルを使うので、拍の長さを変えても届き方が変わらないように拍で数える
+export let AETHER_SPREAD = 16;
+export function setAetherSpread(n) {
+  AETHER_SPREAD = n; // 試しの計算用
+}
 
 // 火：1段ゆるめる（固体→液体→気体）。液体・気体は量をそのまま、固体・粉は 8 になる。
 export const LOOSEN = {

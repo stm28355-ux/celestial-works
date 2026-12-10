@@ -2,12 +2,13 @@
 
 新しい会話でも、ここと docs/decisions.md・docs/plan.md から続けられるようにする。時刻は日本時間。
 
-## 今（12/10 21:45）
+## 今（12/10 22:10）
 
 - 工程1 済：未決事項 A〜F は全部推しで決定（人、12/10）。企画は `docs/plan.md`。
-- 工程2 済：心臓部（`src/core/data.js`・`world.js`・`sim.js`）。刻み・拍・落ちる・流れる・広がる・錬金素材 11 の素と付与・道具。テスト 22（`npm test`）。測る道具 `npm run measure`（80×48 で 1刻み 0.36ms）。
-- GitHub：https://github.com/stm28355-ux/celestial-works 、Pages：https://stm28355-ux.github.io/celestial-works/ （今は仮のページ）。自動チェック（`npm test`）あり。
-- 次は工程3 試作。
+- 工程2 済：心臓部（`src/core/data.js`・`world.js`・`sim.js`）。刻み・拍・落ちる・流れる・広がる・錬金素材 11 の素と付与・道具。テスト 24（`npm test`）。測る道具 `npm run measure`（80×48 で 1刻み 0.36ms）。
+- 工程3 試作の画面 済（0.1.0）：試し場 40×22、お手本3つ（`?sample=farm|steam|carry`）、手持ち（錬金素材・道具・素材）、右の欄、用語集、設定（音・D1〜D5）。確かめ用に `window.__cw.advance(n)`。
+- いま：下請けの確かめ1回目（`docs/review-0.1.0.md`）。
+- GitHub：https://github.com/stm28355-ux/celestial-works 、Pages：https://stm28355-ux.github.io/celestial-works/ 。自動チェック（`npm test`）あり。
 
 ## 正の文書
 
@@ -17,9 +18,9 @@
 
 ## 次
 
-1. 工程3 試作：1〜2章の中身で触れる画面（盤・手持ち・マウスの下の中身・止める・1刻み・速さ）、音、設定（D1〜D5）、試し場 `?trial`。
-2. 下請けの確かめ1回目（Agent、effort xhigh、写真3〜4枚、`docs/review-0.1.0.md`）。
-3. ②人：仕掛けの手触り。
+1. 下請けの確かめ1回目の直し。
+2. ②人：仕掛けの手触り（D1〜D5 を選んでもらう）。
+3. 工程4 序盤（1〜2章・店・研究・区画）。
 
 ## 人の確かめ（5か所）
 

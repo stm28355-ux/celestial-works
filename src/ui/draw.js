@@ -191,33 +191,55 @@ export function drawMachine(ctx, f, x, y, s, glow = 0) {
   stateBadge(ctx, f.st, x, y, s);
 }
 
-// 止まった理由の印（エーテル切れ＝欠けた星、つかえ＝橙の帯）
+// 止まった理由の印。文字を読まなくても分かるように、形と色を変える
+//   エーテル切れ＝線を引いた星（紫）、銀が足りない＝線を引いた銀貨、つかえ＝橙の点線の枠と帯
 export function stateBadge(ctx, st, x, y, s) {
-  if (st === 'starve') {
+  const cx = x + s * 0.74;
+  const cy = y + s * 0.74;
+  const r = s * 0.26;
+  const slash = () => {
+    ctx.strokeStyle = '#ff6b6b';
+    ctx.lineWidth = Math.max(1.5, s * 0.07);
+    line(ctx, cx - r * 0.7, cy + r * 0.7, cx + r * 0.7, cy - r * 0.7);
+  };
+  if (st === 'starve' || st === 'nosilver') {
     ctx.save();
-    ctx.fillStyle = 'rgba(20,16,30,0.85)';
+    ctx.fillStyle = 'rgba(20,16,30,0.9)';
     ctx.beginPath();
-    ctx.arc(x + s * 0.8, y + s * 0.8, s * 0.17, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#b9a6e8';
     ctx.lineWidth = Math.max(1, s * 0.05);
-    ctx.beginPath();
-    for (let k = 0; k < 10; k++) {
-      const a = -Math.PI / 2 + (k * Math.PI) / 5;
-      const rr = (k % 2 ? 0.45 : 1) * s * 0.11;
-      const px = x + s * 0.8 + Math.cos(a) * rr;
-      const py = y + s * 0.8 + Math.sin(a) * rr;
-      k ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    if (st === 'starve') {
+      ctx.strokeStyle = '#c9a8ff';
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI) / 5;
+        const rr = (k % 2 ? 0.45 : 1) * r * 0.72;
+        const px = cx + Math.cos(a) * rr;
+        const py = cy + Math.sin(a) * rr;
+        k ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#e8e8f2';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8d8da3';
+      ctx.fillRect(cx - r * 0.08, cy - r * 0.36, r * 0.16, r * 0.72);
     }
-    ctx.closePath();
-    ctx.stroke();
-    ctx.strokeStyle = '#ff8a8a';
-    line(ctx, x + s * 0.68, y + s * 0.92, x + s * 0.92, y + s * 0.68);
+    slash();
     ctx.restore();
   } else if (st === 'jam') {
     ctx.save();
+    ctx.strokeStyle = '#ff9f3a';
+    ctx.lineWidth = Math.max(2, s * 0.08);
+    ctx.setLineDash([Math.max(2, s * 0.14), Math.max(2, s * 0.1)]);
+    ctx.strokeRect(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, s - ctx.lineWidth, s - ctx.lineWidth);
+    ctx.setLineDash([]);
     ctx.fillStyle = '#ff9f3a';
-    roundRect(ctx, x + s * 0.2, y + s * 0.82, s * 0.6, s * 0.12, s * 0.05);
+    roundRect(ctx, x + s * 0.18, y + s * 0.78, s * 0.64, s * 0.14, s * 0.05);
     ctx.fill();
     ctx.restore();
   }
@@ -236,6 +258,11 @@ export function drawReagent(ctx, m, x, y, s, dir = 1) {
   ctx.stroke();
   ctx.restore();
   drawIcon(ctx, m, x + s * 0.16, y + s * 0.16, s * 0.68, dir);
+}
+
+// 道具の止まった印の種類（仕入れ口の「starve」は銀が足りない）
+export function toolState(f) {
+  return f.k === 'feeder' && f.st === 'starve' ? 'nosilver' : f.st;
 }
 
 // ---- 盤 ----
@@ -305,7 +332,7 @@ export function drawBoard(ctx, w, view, o) {
         drawMachine(ctx, f, px, py, cs, Math.max(0, glow));
       } else {
         drawTool(ctx, f, px, py, cs);
-        if (f.st === 'starve' || f.st === 'jam') stateBadge(ctx, f.st, px, py, cs);
+        if (f.st === 'starve' || f.st === 'jam') stateBadge(ctx, toolState(f), px, py, cs);
       }
     }
   }
@@ -317,22 +344,38 @@ export function drawBoard(ctx, w, view, o) {
 function drawFluid(ctx, c, px, py, cs, o, w, i) {
   const col = FLUID_COLOR[c.id];
   if (c.id === 'aether') {
-    const a = c.amt / (AE * FLUID_FULL);
+    // 1 より薄い（仕掛けが使えず、消えていく）マスは、塗らずに斜線だけ
+    const u = c.amt / AE;
+    if (u < 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(px, py, cs, cs);
+      ctx.clip();
+      // 隣のマスとつながる斜線（1マスに1本）。薄いほど淡く
+      ctx.strokeStyle = `rgba(190,150,255,${0.12 + u * 0.25})`;
+      ctx.lineWidth = Math.max(1, cs * 0.06);
+      for (const t of [-0.5, 0.5]) line(ctx, px + t * cs, py + cs, px + (t + 1) * cs, py);
+      ctx.restore();
+      return;
+    }
     if (o.aetherLook === 'dots') {
-      const n = Math.max(1, Math.round(c.amt / AE));
-      ctx.fillStyle = `rgba(155,110,240,${0.06 + a * 0.12})`;
+      // 点の数＝使える量（1〜8）
+      const n = Math.min(8, Math.floor(u));
+      ctx.fillStyle = 'rgba(155,110,240,0.12)';
       ctx.fillRect(px, py, cs, cs);
       for (let k = 0; k < n; k++) {
-        const gx = (k % 3) + 0.5 + ((Math.floor(k / 3) % 2) * 0.5 - 0.25);
+        const gx = (k % 3) + 0.5;
         const gy = Math.floor(k / 3) + 0.5;
         const tw = 0.6 + 0.4 * Math.sin(o.time * 3 + i * 1.7 + k);
-        ctx.fillStyle = `rgba(214,190,255,${0.55 + 0.45 * tw})`;
+        ctx.fillStyle = `rgba(226,206,255,${0.6 + 0.4 * tw})`;
         ctx.beginPath();
-        ctx.arc(px + (gx / 3) * cs, py + (gy / 3) * cs, Math.max(1, cs * 0.07), 0, Math.PI * 2);
+        ctx.arc(px + (gx / 3) * cs, py + (gy / 3) * cs, Math.max(1.5, cs * 0.1), 0, Math.PI * 2);
         ctx.fill();
       }
     } else {
-      ctx.fillStyle = `rgba(155,110,240,${0.1 + a * 0.55})`;
+      // 濃さは3段：1、2〜4、5〜8
+      const level = u < 2 ? 0.24 : u < 5 ? 0.44 : 0.66;
+      ctx.fillStyle = `rgba(155,110,240,${level})`;
       ctx.fillRect(px, py, cs, cs);
     }
     return;

@@ -13,6 +13,7 @@ import {
   AE,
   AETHER_COST,
   AETHER_MAX,
+  AETHER_SPREAD,
   ALCH,
   ASH_GROWTH,
   BURN,
@@ -57,9 +58,18 @@ function noteMade(w, id, n = 1) {
 }
 
 // ---- 受け取る道具 ----
-function receive(w, j, c) {
+// 受け取れるか（中身は変えない）
+function accepts(w, j, c) {
   const f = w.f[j];
-  if (!f || f.t !== 'tool' || c.re) return false;
+  if (!f || f.t !== 'tool' || !c || c.re) return false;
+  if (f.k === 'sell' || f.k === 'store') return true;
+  if (f.k === 'desk') return (w.research.needs[c.id] ?? 0) - (w.research.got[c.id] ?? 0) > 0;
+  if (f.k === 'skylight') return c.id === 'seed';
+  return false;
+}
+function receive(w, j, c) {
+  if (!accepts(w, j, c)) return false;
+  const f = w.f[j];
   const fluid = c.amt !== undefined;
   if (f.k === 'sell') {
     if (fluid) {
@@ -72,8 +82,6 @@ function receive(w, j, c) {
     return true;
   }
   if (f.k === 'desk') {
-    const need = (w.research.needs[c.id] ?? 0) - (w.research.got[c.id] ?? 0);
-    if (need <= 0) return false;
     if (fluid) {
       f.fl[c.id] = (f.fl[c.id] ?? 0) + c.amt;
       while (f.fl[c.id] >= FLUID_FULL && (w.research.got[c.id] ?? 0) < w.research.needs[c.id]) {
@@ -88,7 +96,6 @@ function receive(w, j, c) {
     return true;
   }
   if (f.k === 'skylight') {
-    if (c.id !== 'seed') return false;
     w.stats.launched = (w.stats.launched ?? 0) + 1;
     w.events.push({ t: 'launch', i: j });
     return true;
@@ -125,10 +132,11 @@ function enterSolid(w, i, j) {
 }
 
 // j の気体・エーテルを隣へ逃がす。全部逃がせたときだけ動かす。
-function pushAiry(w, j) {
+// airyPlan は逃がし方（逃がせなければ null）。中身は変えない
+function airyPlan(w, j) {
   const g = w.c[j];
-  if (!g) return true;
-  if (!isAiry(g)) return false;
+  if (!g) return [];
+  if (!isAiry(g)) return null;
   const [u, r, d, l] = around(w, j);
   const cap = capOf(g);
   let left = g.amt;
@@ -146,7 +154,13 @@ function pushAiry(w, j) {
       left -= d2;
     }
   }
-  if (left > 0) return false;
+  return left > 0 ? null : plan;
+}
+function pushAiry(w, j) {
+  const g = w.c[j];
+  if (!g) return true;
+  const plan = airyPlan(w, j);
+  if (!plan) return false;
   for (const [n, a, fresh] of plan) {
     if (fresh) w.c[n] = { id: g.id, amt: a, mv: w.tick };
     else w.c[n].amt += a;
@@ -207,7 +221,8 @@ function power(w, i, f, keep = null) {
 // 炉にたまったエーテルを隣へ出す
 // エーテルの入ったマスへ先に出す（通り道につながっていれば、空いた口から漏らさない）
 function emitAether(w, i, f) {
-  if (!f.buf) return;
+  if (!f.buf) return 0;
+  const before = f.buf;
   const [u, r, d, l] = around(w, i);
   const ns = [u, l, r, d].filter((n) => n >= 0 && fluidOK(w, n));
   const order = [...ns.filter((n) => isAether(w.c[n])), ...ns.filter((n) => !w.c[n])];
@@ -223,6 +238,16 @@ function emitAether(w, i, f) {
       t.amt += a;
       f.buf -= a;
     }
+  }
+  return before - f.buf;
+}
+
+// 炉のたまったエーテルは、毎刻み出せるだけ出す。出せなかったら clog（つかえの印）
+function furnacePhase(w) {
+  for (let i = 0; i < w.f.length; i++) {
+    const f = w.f[i];
+    if (!f || f.t !== 'alc' || f.m !== 'salamander' || !f.buf) continue;
+    f.clog = emitAether(w, i, f) === 0;
   }
 }
 
@@ -371,6 +396,25 @@ function slide(w, m, dir) {
   return moved;
 }
 
+// 1マスでもすべらせられるか（中身は変えない）
+function canSlide(w, m, dir) {
+  const x = m % w.W;
+  if (x + dir < 0 || x + dir >= w.W) return false;
+  const nxt = m + dir;
+  if (accepts(w, nxt, w.c[m])) return true;
+  return !w.f[nxt] && !isSolidLike(w.c[nxt]);
+}
+// 列のどれか1つでも上げられるか
+function canLift(w, cells) {
+  for (let k = 0; k < cells.length - 1; k++) {
+    const c = w.c[cells[k]];
+    if (!isSolidLike(c) || c.att === w.tick) continue;
+    const t = w.c[cells[k + 1]];
+    if (!t || (isAiry(t) && airyPlan(w, cells[k + 1]))) return true;
+  }
+  return false;
+}
+
 // 羽：上の列（壁などまで、最大 FEATHER_RANGE）
 function featherColumn(w, i) {
   const cells = [];
@@ -490,6 +534,7 @@ function beatPhase(w, held) {
         if (k === 'burn') return (f.buf ?? 0) + BURN[w.c[n].id] * AE <= FURNACE_BUFFER * AE;
         return !!k;
       });
+      const burnable = ns.some((n) => loosenKind(w.c[n]) === 'burn');
       if (targets.length && power(w, i, f)) {
         for (const n of targets) {
           const c = w.c[n];
@@ -502,8 +547,7 @@ function beatPhase(w, held) {
           } else applyLoosen(w, n);
           changed.add(n);
         }
-      } else if (!targets.length) f.st = 'idle';
-      emitAether(w, i, f);
+      } else if (!targets.length) f.st = (burnable || f.clog) && f.buf ? 'jam' : 'idle'; // 出口が無くて燃やせない／たまったまま
     } else if (f.m === 'scale') {
       let targets = ns.filter((n) => canFirm(w, n));
       // 満ちたエーテルしか無ければ、動力に使うと満ちなくなるので働かない
@@ -622,9 +666,9 @@ function beatPhase(w, held) {
       // 口（左か右）のマスへ出す。空き・満ちていない水・気体かエーテル（押しのける）のとき
       const x = i % w.W;
       const mouth = x + f.dir >= 0 && x + f.dir < w.W ? i + f.dir : -1;
-      const spots = [mouth].filter((n) => n >= 0 && fluidOK(w, n) && (!w.c[n] || (w.c[n].id === 'water' && w.c[n].amt < FLUID_FULL) || isAiry(w.c[n])));
+      const spots = [mouth].filter((n) => n >= 0 && fluidOK(w, n) && (!w.c[n] || (w.c[n].id === 'water' && w.c[n].amt < FLUID_FULL) || (isAiry(w.c[n]) && airyPlan(w, n))));
       if (!spots.length) {
-        f.st = 'idle';
+        f.st = 'jam'; // 口がふさがっている
         continue;
       }
       if (!power(w, i, f)) continue;
@@ -692,6 +736,10 @@ function beatPhase(w, held) {
         f.st = 'idle';
         continue;
       }
+      if (!canSlide(w, m, f.dir)) {
+        f.st = 'jam'; // 押す先がふさがっている
+        continue;
+      }
       if (!power(w, i, f)) continue;
       slide(w, m, f.dir);
     } else if (f.m === 'pegasus') {
@@ -699,6 +747,10 @@ function beatPhase(w, held) {
       const load = cells.some((k) => isSolidLike(w.c[k]) && runeOK(f, w.c[k]));
       if (!load) {
         f.st = 'idle';
+        continue;
+      }
+      if (!canLift(w, cells)) {
+        f.st = 'jam'; // 上がふさがっている（支えるだけ。エーテルは使わない）
         continue;
       }
       if (!power(w, i, f)) continue;
@@ -729,18 +781,24 @@ function toolPhase(w) {
   for (let i = 0; i < w.f.length; i++) {
     const f = w.f[i];
     if (!f || f.t !== 'tool') continue;
-    if (f.k === 'source') {
-      // 試し場だけの道具：隣の空きかエーテルのマスを満たす
-      for (const n of around(w, i)) {
-        if (n < 0 || !fluidOK(w, n)) continue;
-        const t = w.c[n];
-        if (!t) w.c[n] = { id: 'aether', amt: AETHER_MAX, mv: w.tick };
-        else if (isAether(t)) t.amt = AETHER_MAX;
-      }
+    // 源（試し場だけ）は隣の仕掛けに力を渡すだけ（drawAether）。マスへは出さない
+    if (f.k !== 'feeder' && f.k !== 'store') continue;
+    const j = i + w.W;
+    if (f.k === 'store' && !f.out) {
+      f.st = 'idle';
       continue;
     }
-    const j = i + w.W;
-    if (j >= w.c.length || w.f[j]) continue;
+    if (j >= w.c.length) {
+      f.st = 'jam';
+      continue;
+    }
+    if (w.f[j]) {
+      // 真下が受け取る道具なら、倉庫は直に渡す。ほかはつかえ
+      const ok = f.k === 'store' && (f.endless || (f.stock[f.out] ?? 0) > 0) && storeDirect(w, f, j);
+      f.st = ok ? 'work' : 'jam';
+      if (ok) f.wt = w.tick;
+      continue;
+    }
     if (f.k === 'feeder') {
       const price = ALCH[f.m].price;
       if (w.coins < price) {
@@ -756,29 +814,41 @@ function toolPhase(w) {
       w.stats.spent += price;
       f.st = 'work';
       w.events.push({ t: 'buy', m: f.m, coins: price, i });
-    } else if (f.k === 'store' && f.out && (f.endless || (f.stock[f.out] ?? 0) > 0)) {
+    } else if (f.k === 'store') {
       // endless：試し場の倉庫は何でも出せる（減らない）
-      const ph = ITEMS[f.out].phase;
-      if (ph === 'solid' || ph === 'powder') {
-        if ((w.c[j] && !isAiry(w.c[j])) || (w.c[j] && !pushAiry(w, j))) {
-          f.st = 'jam';
-          continue;
-        }
-        w.c[j] = { id: f.out, mv: w.tick };
-        if (!f.endless) f.stock[f.out] -= 1;
-      } else {
-        if (w.c[j]) {
-          f.st = 'jam';
-          continue;
-        }
-        const a = f.endless ? (ph === 'aether' ? AETHER_MAX : FLUID_FULL) : Math.min(FLUID_FULL, f.stock[f.out]);
-        w.c[j] = { id: f.out, amt: a, mv: w.tick };
-        if (!f.endless) f.stock[f.out] -= a;
+      if (!f.endless && !((f.stock[f.out] ?? 0) > 0)) {
+        f.st = 'idle';
+        continue;
       }
+      // 下の気体・エーテルは押しのける（固体も液体も同じ）。押しのけられなければつかえ
+      if ((w.c[j] && !isAiry(w.c[j])) || (w.c[j] && !pushAiry(w, j))) {
+        f.st = 'jam';
+        continue;
+      }
+      w.c[j] = storeTake(f);
+      w.c[j].mv = w.tick;
       f.st = 'work';
       f.wt = w.tick;
     }
   }
+}
+
+// 倉庫から1つ分を取り出す
+function storeTake(f) {
+  const ph = ITEMS[f.out].phase;
+  if (ph === 'solid' || ph === 'powder') {
+    if (!f.endless) f.stock[f.out] -= 1;
+    return { id: f.out };
+  }
+  const a = f.endless ? (ph === 'aether' ? AETHER_MAX : FLUID_FULL) : Math.min(ph === 'aether' ? AETHER_MAX : FLUID_FULL, f.stock[f.out]);
+  if (!f.endless) f.stock[f.out] -= a;
+  return { id: f.out, amt: a };
+}
+// 倉庫の真下が受け取る道具のとき、直に渡す
+function storeDirect(w, f, j) {
+  const probe = { id: f.out, amt: ITEMS[f.out].phase === 'solid' || ITEMS[f.out].phase === 'powder' ? undefined : 1 };
+  if (!accepts(w, j, probe)) return false;
+  return receive(w, j, storeTake(f));
 }
 
 // ---- 落ちる ----
@@ -958,14 +1028,18 @@ function gasPhase(w) {
       else w.c[i] = { id: 'aether', amt: -m };
     }
   };
-  for (let y = 0; y < H; y++) {
-    for (let k = 0; k < W - 1; k++) {
-      const x = flip ? W - 2 - k : k;
-      pair(y * W + x, y * W + x + 1);
+  const passes = Math.ceil(AETHER_SPREAD / w.beatLen);
+  for (let pass = 0; pass < passes; pass++) {
+    const fl = (pass + w.tick) % 2 === 1;
+    for (let y = 0; y < H; y++) {
+      for (let k = 0; k < W - 1; k++) {
+        const x = fl ? W - 2 - k : k;
+        pair(y * W + x, y * W + x + 1);
+      }
     }
-  }
-  for (let y = flip ? H - 2 : 0; flip ? y >= 0 : y < H - 1; y += flip ? -1 : 1) {
-    for (let x = 0; x < W; x++) pair(y * W + x, (y + 1) * W + x);
+    for (let y = fl ? H - 2 : 0; fl ? y >= 0 : y < H - 1; y += fl ? -1 : 1) {
+      for (let x = 0; x < W; x++) pair(y * W + x, (y + 1) * W + x);
+    }
   }
 }
 
@@ -1013,6 +1087,9 @@ export function step(w) {
   const beat = isBeat(w);
   if (beat) {
     beatPhase(w, heldCells(w));
+  }
+  furnacePhase(w);
+  if (beat) {
     fadeAether(w);
   }
   const held = heldCells(w);

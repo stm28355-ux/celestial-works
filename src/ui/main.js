@@ -1,11 +1,11 @@
 // 試作の画面（工程3）：試し場で 1〜2章の物を置いて、仕掛けの手触りを見る。
-import { AE, ALCH, ATTRS, FLUID_FULL, ITEMS, TOOLS } from '../core/data.js';
+import { AE, AETHER_COST, ALCH, ATTRS, FLUID_FULL, ITEMS, TOOLS } from '../core/data.js';
 import { SAMPLES } from '../core/samples.js';
 import { step } from '../core/sim.js';
 import { createWorld, fromLayout, idx, makeTool } from '../core/world.js';
 import { VERSION } from '../version.js';
-import { drawBoard, drawMachine, drawReagent, drawTool, stateBadge } from './draw.js';
-import { fmtAether, fmtAmount, fmtRate, fmtSilver, fmtSpeed } from './format.js';
+import { drawBoard, drawMachine, drawReagent, drawTool, stateBadge, toolState } from './draw.js';
+import { fmtAether, fmtAmount, fmtDelta, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
 import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
 import { PALETTE, drawIcon, drawMark } from './icons.js';
 import { drawItem } from './items.js';
@@ -21,7 +21,7 @@ const OVERLAY_NAME = { none: 'ふつう', aether: 'エーテル', amount: '量',
 // 手持ちのタブ（試し場は何でも無限に置ける）
 const TABS = {
   alch: { name: '錬金素材', list: ['undine', 'salamander', 'scale', 'dryad', 'gnome', 'slime', 'hermes', 'sylph', 'pegasus', 'stone'] },
-  tool: { name: '道具', list: ['wall', 'feeder', 'sell', 'desk', 'grate', 'store', 'slope', 'source'] },
+  tool: { name: '道具', list: ['wall', 'feeder', 'sell', 'grate', 'store', 'slope', 'source'] }, // 研究机は本編から
   item: { name: '素材', list: Object.keys(ITEMS) },
 };
 const FEED_LIST = ['undine', 'salamander', 'scale', 'dryad', 'gnome', 'slime', 'hermes', 'sylph', 'pegasus', 'lead', 'stone'];
@@ -120,9 +120,11 @@ function clampView() {
   const bw = w.W * state.cs;
   const bh = w.H * state.cs;
   const m = 60;
-  state.ox = Math.min(m, Math.max(sw - bw - m, state.ox));
-  if (bw + 2 * m < sw) state.ox = Math.min(state.ox, Math.max(m, state.ox));
-  state.oy = Math.min(m, Math.max(sh - bh - m, state.oy));
+  // 盤が画面より小さい向きは真ん中に置く
+  if (bw + 2 * m <= sw) state.ox = Math.round((sw - bw) / 2);
+  else state.ox = Math.min(m, Math.max(sw - bw - m, state.ox));
+  if (bh + 2 * m <= sh) state.oy = Math.round((sh - bh) / 2);
+  else state.oy = Math.min(m, Math.max(sh - bh - m, state.oy));
 }
 
 function cellAt(px, py) {
@@ -292,6 +294,8 @@ canvas.addEventListener(
     const wx = (px - state.ox) / state.cs;
     const wy = (py - state.oy) / state.cs;
     state.cs = sizes[nk];
+    settings.cell = state.cs;
+    saveSettings(settings);
     state.ox = px - wx * state.cs;
     state.oy = py - wy * state.cs;
     clampView();
@@ -300,15 +304,15 @@ canvas.addEventListener(
 );
 
 window.addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLInputElement) return;
   const k = e.key;
+  if (e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+R などはブラウザに任せる
   if (k === 'Escape') {
     if (!$('#modal').hidden) closeModal();
     else if (state.popup) closePopup();
     else selectHand(null);
     return;
   }
-  if (!$('#modal').hidden) return;
+  if (!$('#modal').hidden || e.target instanceof HTMLInputElement) return;
   initAudio();
   if (k === ' ') {
     e.preventDefault();
@@ -349,6 +353,11 @@ function rotate() {
 // ---- 時間 ----
 function togglePause() {
   state.paused = !state.paused;
+  if (state.paused) {
+    // 動いていた物をマスの上で止める（間に描かない）
+    state.alpha = 1;
+    state.acc = 0;
+  }
   renderTime();
 }
 function stepOnce() {
@@ -378,7 +387,7 @@ function doTick() {
   for (const ev of events) {
     if (ev.t === 'sell') {
       sfx.sell();
-      if (ev.i !== undefined) addFloat(ev.i, `＋${ev.coins}`, '#f2cf4e');
+      if (ev.i !== undefined) addFloat(ev.i, fmtDelta(ev.coins), '#f2cf4e');
     } else if (ev.t === 'desk') sfx.research();
   }
   if (beat && settings.beatSound && w.f.some((f) => f?.t === 'alc' && f.wt === w.tick - 1)) sfx.beat();
@@ -502,7 +511,7 @@ function updateTop() {
     const [t1, e1] = r[r.length - 1];
     if (t1 > t0) perMin = ((e1 - e0) / (t1 - t0)) * settings.tickRate * 60;
   }
-  $('#rate').textContent = fmtRate(perMin);
+  $('#rate').textContent = fmtSilverRate(perMin);
   const pips = $('#beat').children;
   const k = w.tick % w.beatLen;
   for (let n = 0; n < pips.length; n++) {
@@ -607,7 +616,7 @@ function updateSide(force) {
   const i = h ? idx(w, h.x, h.y) : -1;
   const c = h ? w.c[i] : null;
   const f = h ? w.f[i] : null;
-  const near = h ? aroundAether(i) : 0;
+  const near = h ? aroundAether(i) : null;
   const sig = JSON.stringify([h, c && { id: c.id, re: c.re, amt: c.amt }, f && { k: f.k, m: f.m, st: f.st, dir: f.dir, out: f.out }, near, state.hand, state.feedM]);
   if (!force && sig === sideSig) return;
   sideSig = sig;
@@ -626,11 +635,13 @@ function updateSide(force) {
   else hb.append(handCard(state.hand));
 }
 
+// 隣のエーテル（1 単位で）。源の隣なら source: true
 function aroundAether(i) {
   const w = state.world;
   const x = i % w.W;
   const y = Math.floor(i / w.W);
   let s = 0;
+  let source = false;
   for (const [dx, dy] of [
     [0, -1],
     [1, 0],
@@ -642,8 +653,29 @@ function aroundAether(i) {
     if (nx < 0 || ny < 0 || nx >= w.W || ny >= w.H) continue;
     const c = w.c[idx(w, nx, ny)];
     if (c?.id === 'aether') s += c.amt;
+    if (w.f[idx(w, nx, ny)]?.k === 'source') source = true;
   }
-  return s / AE;
+  return { units: s / AE, source };
+}
+
+// 隣のエーテルと、1回に使う量の札（源の隣なら源の絵）
+function needLine(f, near) {
+  const cost = AETHER_COST[f.m] ?? AETHER_COST.default;
+  const d = document.createElement('div');
+  d.className = 'need';
+  if (near.source) {
+    d.append(slotCanvas(18, (g, s) => drawTool(g, { k: 'source' }, 0, 0, s)));
+    d.append(document.createTextNode(`源から使う　1回に ${cost}`));
+    return d;
+  }
+  d.append(document.createTextNode(`隣のエーテル ${fmtAether(near.units)}/${cost}`));
+  const bar = document.createElement('span');
+  bar.className = f.st === 'starve' ? 'bar short' : 'bar'; // 赤はエーテル切れのときだけ（拍で使った直後は減って見える）
+  const fill = document.createElement('i');
+  fill.style.width = `${Math.min(100, (near.units / cost) * 100)}%`;
+  bar.append(fill);
+  d.append(bar);
+  return d;
 }
 
 function p(cls, text) {
@@ -685,10 +717,19 @@ function attrChip(attr) {
   return s;
 }
 
+// 状態の札。止まったときは盤と同じ印を添える
 function stateChip(st) {
   const s = document.createElement('span');
-  s.className = `chip st-${st}`;
-  s.textContent = STATE_TEXT[st] ?? '';
+  s.className = `chip st-${st === 'nosilver' ? 'starve' : st}`;
+  if (st === 'starve' || st === 'nosilver' || st === 'jam') {
+    s.append(
+      slotCanvas(16, (g, sz) => {
+        if (st === 'jam') stateBadge(g, 'jam', 0, 0, sz);
+        else stateBadge(g, st, -sz * 0.24, -sz * 0.24, sz * 1.35);
+      }),
+    );
+  }
+  s.append(document.createTextNode(STATE_TEXT[st] ?? ''));
   return s;
 }
 
@@ -696,14 +737,16 @@ function fixtureCard(f, near) {
   if (f.t === 'wall') return card((g, s) => drawTool(g, 'wall', 0, 0, s), '壁', [TOOL_TEXT.wall]);
   if (f.t === 'alc') {
     const a = ALCH[f.m];
-    const lines = [`付与：${ALCH_TEXT[f.m].on}`, `隣のエーテル ${fmtAether(near)}`];
+    const lines = [`付与：${ALCH_TEXT[f.m].on}`, needLine(f, near)];
+    if (f.m === 'salamander' && f.buf) lines.push(`たまったエーテル ${fmtAether(f.buf / AE)}`);
+    if (ALCH[f.m].dir || ALCH[f.m].fixDir) lines.push('手が空のとき R で向きを変える');
     return card((g, s) => drawMachine(g, f, 0, 0, s, 0), a.name, lines, [attrChip(a.attr), stateChip(f.st ?? 'idle')]);
   }
   const lines = [TOOL_TEXT[f.k]];
-  if (f.k === 'feeder') lines.push(`落とす素：${ALCH[f.m].name}（${fmtSilver(ALCH[f.m].price)}）`, 'クリックで落とす素を変える');
+  if (f.k === 'feeder') lines.push(`落とす素：${ALCH[f.m].name}`, `1つ ${fmtSilver(ALCH[f.m].price)}`, 'クリックで落とす素を変える');
   if (f.k === 'store') lines.push(f.out ? `出す物：${ITEMS[f.out].name}` : '出す物：なし', 'クリックで出す物を選ぶ');
-  const chips = f.st === 'starve' || f.st === 'jam' ? [stateChip(f.st)] : [];
-  if (f.k === 'feeder' && f.st === 'starve') chips.splice(0, 1, Object.assign(document.createElement('span'), { className: 'chip st-starve', textContent: '銀が足りない' }));
+  if (f.k === 'slope') lines.push('手が空のとき R で向きを変える');
+  const chips = f.st === 'starve' || f.st === 'jam' ? [stateChip(toolState(f))] : [];
   return card((g, s) => drawTool(g, f, 0, 0, s), TOOLS[f.k].name, lines, chips);
 }
 
@@ -731,7 +774,7 @@ function handCard(h) {
   if (h.kind === 'alch') {
     title = ALCH[h.id].name;
     lines.push(`付与して置く：${ALCH_TEXT[h.id].on}`);
-    lines.push(`素（仕入れ口）：${ALCH_TEXT[h.id].raw}`);
+    lines.push(`素で落とす：${ALCH_TEXT[h.id].raw}`);
     chips.push(attrChip(ALCH[h.id].attr));
   } else if (h.kind === 'tool') {
     lines.push(TOOL_TEXT[h.id]);
@@ -741,7 +784,7 @@ function handCard(h) {
     lines.push('試し場だけ：盤に直接置ける');
     chips.push(attrChip(ITEMS[h.id].attr));
   }
-  if (hasDir(h)) lines.push(`R で向きを変える（今は${h.dir > 0 ? '右' : '左'}）`);
+  if (hasDir(h)) lines.push(`R で手の物の向きを変える。今は${h.dir > 0 ? '右' : '左'}向き`);
   lines.push('左で置く・右で外す。もう一度押すと手を空ける');
   return card((g, s) => drawHandArt(g, h, 0, 0, s), title, lines, chips);
 }
@@ -757,7 +800,7 @@ function openPopup(cell) {
   const grid = document.createElement('div');
   grid.className = 'pick';
   if (f.k === 'store') {
-    title.textContent = '倉庫が下へ出す物（試し場は減らない）';
+    title.textContent = '倉庫が下へ出す物。試し場の倉庫は減らない';
     const none = document.createElement('button');
     none.className = 'mini';
     none.textContent = 'なし';
@@ -816,11 +859,15 @@ function openModal(title, body) {
   $('#modal-title').textContent = title;
   const b = $('#modal-body');
   b.replaceChildren(...body);
+  if ($('#modal').hidden) state.wasPaused = state.paused;
   $('#modal').hidden = false;
-  state.wasPaused = state.paused;
+  state.paused = true; // 窓を開いている間は止める
+  renderTime();
 }
 function closeModal() {
   $('#modal').hidden = true;
+  state.paused = state.wasPaused;
+  renderTime();
 }
 $('#modal-close').addEventListener('click', closeModal);
 $('#modal').addEventListener('pointerdown', (e) => {
@@ -897,8 +944,10 @@ function glossaryWindow() {
         g.fillStyle = ATTRS.water.color;
         drawMark(g, 'water', s / 2, s / 2, s * 0.36);
       } else if (ic.kind === 'state') {
-        drawMachine(g, { m: 'dryad', dir: 1, st: ic.id }, 0, 0, s, 0);
-        stateBadge(g, ic.id, 0, 0, s);
+        if (ic.id === 'nosilver') {
+          drawTool(g, { k: 'feeder', m: 'undine', dir: 1 }, 0, 0, s);
+          stateBadge(g, 'nosilver', 0, 0, s);
+        } else drawMachine(g, { m: 'dryad', dir: 1, st: ic.id }, 0, 0, s, 0); // 印も描かれる
       }
     };
     row(drawFn, tm.term, tm.text);
@@ -950,6 +999,10 @@ function settingsWindow() {
         settings[key] = v;
         saveSettings(settings);
         applySettings(key);
+        if (key === 'mute' || key === 'beatSound') {
+          initAudio();
+          if (key === 'beatSound' ? v : !v) (key === 'beatSound' ? sfx.beat : sfx.place)();
+        }
         for (const o of opts.children) o.classList.remove('on');
         btn.classList.add('on');
       });
@@ -974,6 +1027,10 @@ function settingsWindow() {
     settings.volume = Number(range.value);
     saveSettings(settings);
     applySettings('volume');
+  });
+  range.addEventListener('change', () => {
+    initAudio();
+    sfx.place(); // 大きさを確かめる音
   });
   vol.append(vt, range);
   out.push(vol);
@@ -1011,6 +1068,7 @@ function buildTop() {
     stepOnce();
   });
   for (const b of document.querySelectorAll('[data-speed]')) {
+    b.textContent = fmtSpeed(Number(b.dataset.speed));
     b.addEventListener('click', () => {
       state.speed = Number(b.dataset.speed);
       renderTime();

@@ -17,6 +17,11 @@ export function fmtDelta(n) {
   return '±0';
 }
 
+// 銀の売上の速さ「196 銀/分」
+export function fmtSilverRate(perMin) {
+  return `${Math.round(perMin).toLocaleString('ja-JP')} 銀/分`;
+}
+
 export function fmtAmount(a, full = 8) {
   return `${a}/${full}`;
 }

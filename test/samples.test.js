@@ -31,3 +31,31 @@ test('お手本は2回動かしても同じ', () => {
     assert.equal(toLayout(a), toLayout(b), s.name);
   }
 });
+
+// 試作の②で「拍でそろって動く感じ」を見るので、お手本の仕掛けは止まった印をほとんど出さない
+test('お手本の仕掛けは、200拍の後、どの拍の長さでも止まった印（エーテル切れ・つかえ）が拍の1割以下', () => {
+  for (const beatLen of [2, 4, 6]) {
+    for (const s of SAMPLES) {
+      const w = load(s);
+      w.beatLen = beatLen;
+      run(w, beatLen * 200);
+      const count = new Map();
+      for (let b = 0; b < 200; b++) {
+        run(w, beatLen);
+        w.f.forEach((f, i) => {
+          if (f?.t !== 'alc') return;
+          const c = count.get(i) ?? { stop: 0, work: 0, all: 0, m: f.m };
+          c.all += 1;
+          if (f.st === 'starve' || f.st === 'jam') c.stop += 1;
+          if (f.wt !== undefined && w.tick - 1 - f.wt < beatLen) c.work += 1;
+          count.set(i, c);
+        });
+      }
+      for (const [i, c] of count) {
+        const at = `${c.m}(${i % w.W},${Math.floor(i / w.W)})`;
+        assert.ok(c.stop / c.all <= 0.1, `${s.name} 拍 ${beatLen}：${at} が止まったのは ${c.stop}/${c.all}`);
+        assert.ok(c.work / c.all >= 0.5, `${s.name} 拍 ${beatLen}：${at} が働いたのは ${c.work}/${c.all}`);
+      }
+    }
+  }
+});

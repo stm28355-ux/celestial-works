@@ -1,7 +1,8 @@
 // 測る道具。node tools/measure.mjs [perf]
-//   perf：80×48 の盤がほぼ全部動いているときの1刻みの重さ（×4 は 32刻み/秒 → 1刻み 31ms 以内）
+//   perf：80×48 の盤がほぼ全部動いているときの1刻みの重さ（×4 は D1=8 で 32刻み/秒、D1=12 で 48刻み/秒）
 // お手本の配置の測り（作れる量・もうけ・エーテルの出入り）は工程4 で足す。
 
+import { AETHER_MAX } from '../src/core/data.js';
 import { createWorld, idx, makeTool } from '../src/core/world.js';
 import { step } from '../src/core/sim.js';
 
@@ -33,8 +34,8 @@ function busyWorld(W = 80, H = 48) {
   const machines = ['salamander', 'scale', 'undine', 'gnome', 'hermes', 'slime', 'stone', 'sylph', 'pegasus', 'dryad'];
   for (let x = 2, k = 0; x < W - 2; x += 4, k++) {
     w.f[idx(w, x, H - 3)] = { t: 'alc', m: machines[k % machines.length], mode: 'aether', rune: null, dir: 1 };
-    w.c[idx(w, x + 1, H - 3)] = { id: 'aether', amt: 8 };
-    w.c[idx(w, x - 1, H - 2)] = { id: 'aether', amt: 8 };
+    w.c[idx(w, x + 1, H - 3)] = { id: 'aether', amt: AETHER_MAX };
+    w.c[idx(w, x - 1, H - 2)] = { id: 'aether', amt: AETHER_MAX };
   }
   return w;
 }
@@ -54,7 +55,7 @@ function perf() {
   const ms = (performance.now() - t0) / N;
   const filled = w.c.filter(Boolean).length;
   console.log(`80×48 1刻み 平均 ${ms.toFixed(3)} ms・最悪 ${worst.toFixed(2)} ms（中身 ${filled} マス）`);
-  console.log(`×4（32刻み/秒）に使う時間：1秒あたり ${(ms * 32).toFixed(1)} ms`);
+  console.log(`×4 に使う時間：1秒あたり D1=8 で ${(ms * 32).toFixed(1)} ms・D1=12 で ${(ms * 48).toFixed(1)} ms`);
   return ms;
 }
 
