@@ -1,0 +1,12 @@
+{
+  "name": "celestial-works",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "錬金工房の縦型2D工場。錬金素材を置いて仕掛けを組み、素材を作って売る",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "measure": "node tools/measure.mjs",
+    "serve": "node tools/serve.mjs 5231"
+  }
+}
