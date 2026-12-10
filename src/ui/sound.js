@@ -70,6 +70,22 @@ export const sfx = {
     if (!gate('research', 200)) return;
     [660, 880, 1100].forEach((f, k) => tone({ f, type: 'sine', dur: 0.22, v: 0.14, delay: k * 0.07 }));
   },
+  // 研究机に1つ届いた（小さく）
+  desk() {
+    if (!gate('desk', 160)) return;
+    tone({ f: 880, f2: 990, type: 'triangle', dur: 0.06, v: 0.07 });
+  },
+  // 研究が済んだ（大きめ）
+  done() {
+    if (!gate('done', 400)) return;
+    [523, 659, 784, 1047].forEach((f, k) => tone({ f, type: 'triangle', dur: 0.3, v: 0.16, delay: k * 0.09 }));
+  },
+  // 区画を開いた
+  open() {
+    if (!gate('open', 300)) return;
+    tone({ f: 330, f2: 660, type: 'sawtooth', dur: 0.25, v: 0.06 });
+    tone({ f: 990, type: 'sine', dur: 0.3, v: 0.1, delay: 0.12 });
+  },
   beat() {
     if (!gate('beat', 90)) return;
     tone({ f: 980, f2: 900, type: 'sine', dur: 0.04, v: 0.05 });

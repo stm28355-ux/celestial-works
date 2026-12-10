@@ -1,0 +1,249 @@
+// 本編の窓：研究帳・店・記録・研究日誌・区画を開く。中身は src/core/game.js と progress.js から読む。
+import { ALCH, ITEMS, TOOLS } from '../core/data.js';
+import { agentCount, buySection, invCount, priceOf, sectionState, unlockSource } from '../core/game.js';
+import { CHAPTERS, LAST_CHAPTER_NOW, RESEARCH, sectionCost } from '../core/progress.js';
+import { el, p, slotCanvas } from './dom.js';
+import { drawMachine, drawReagent, drawTool } from './draw.js';
+import { fmtSilver } from './format.js';
+import { ALCH_TEXT, TOOL_TEXT } from './glossary.js';
+import { drawItem } from './items.js';
+
+const TICKS_PER_SEC = 8;
+
+// 物の小さな絵と数（研究の「届ける物」・褒美の付与剤など）
+export function needChip(id, text, done = false) {
+  const s = el('span', `need-chip${done ? ' done' : ''}`);
+  s.append(slotCanvas(20, (g, z) => drawItem(g, id, 0, 0, z)));
+  s.append(document.createTextNode(text));
+  s.title = ITEMS[id].name;
+  return s;
+}
+
+// 開く物の小さな絵
+function unlockChips(u = {}) {
+  const out = [];
+  for (const m of u.alch ?? []) {
+    const s = el('span', 'need-chip');
+    s.append(slotCanvas(20, (g, z) => drawMachine(g, { m, dir: 1, st: 'idle' }, 0, 0, z, 0)));
+    s.append(document.createTextNode(ALCH[m].short));
+    out.push(s);
+  }
+  for (const k of u.tool ?? []) {
+    const s = el('span', 'need-chip');
+    s.append(slotCanvas(20, (g, z) => drawTool(g, { k, dir: 1, m: 'undine' }, 0, 0, z)));
+    s.append(document.createTextNode(TOOLS[k].name));
+    out.push(s);
+  }
+  for (const f of u.flags ?? []) {
+    if (f === 'enchant') out.push(el('span', 'need-chip', '付与'));
+  }
+  return out;
+}
+
+function rewardText(r) {
+  const out = [];
+  if (r.reward.coins) out.push(fmtSilver(r.reward.coins));
+  if (r.reward.agent) out.push(`付与剤 ${r.reward.agent}`);
+  return out.join('・');
+}
+
+// 窓の上のタブ。items：[{ key, label, off }]
+function tabRow(items, on, pick) {
+  const row = el('div', 'win-tabs');
+  for (const it of items) {
+    const b = el('button', 'btn small', it.label);
+    b.classList.toggle('on', it.key === on);
+    if (it.off) {
+      b.disabled = true;
+      b.title = it.off;
+    } else b.addEventListener('click', () => pick(it.key));
+    row.append(b);
+  }
+  return row;
+}
+
+// ---- 研究帳（章ごとのタブ） ----
+export function researchBook(ui, chOpt) {
+  const { g } = ui;
+  const ch = chOpt ?? Math.min(g.ch, LAST_CHAPTER_NOW);
+  const out = [];
+  const tabs = CHAPTERS.map((c) => ({ key: c.n, label: `${c.n}章 ${c.name}` }));
+  if (LAST_CHAPTER_NOW < 6) tabs.push({ key: 0, label: `${LAST_CHAPTER_NOW + 1}章〜`, off: 'この版ではまだ遊べない' });
+  out.push(tabRow(tabs, ch, (n) => researchBook(ui, n)));
+  for (const c of CHAPTERS.filter((c) => c.n === ch)) {
+    if (c.n > g.ch) {
+      const next = el('div', 'res later');
+      next.append(p('muted', `${c.n}章の始めに開く物：`), ...unlockChips(c.start));
+      out.push(next);
+    }
+    for (const r of RESEARCH.filter((r) => r.ch === c.n)) {
+      const k = RESEARCH.indexOf(r);
+      const state = g.done || k < g.ri ? 'done' : k === g.ri ? 'now' : 'later';
+      const row = el('div', `res ${state}`);
+      const mark = el('span', 'res-mark', state === 'done' ? '済' : state === 'now' ? '今' : '');
+      const body = el('div', 'res-body');
+      body.append(el('b', '', r.name));
+      const needs = el('div', 'res-line');
+      for (const [id, n] of Object.entries(r.needs)) {
+        const got = state === 'done' ? n : state === 'now' ? Math.min(n, g.world.research.got[id] ?? 0) : 0;
+        needs.append(needChip(id, state === 'later' ? `${n}` : `${got}/${n}`, got >= n));
+      }
+      body.append(needs);
+      const extra = el('div', 'res-line small');
+      const chips = unlockChips(r.unlock);
+      if (chips.length) extra.append(el('span', 'muted', '開く：'), ...chips);
+      extra.append(el('span', 'muted', `褒美：${rewardText(r)}`));
+      body.append(extra);
+      row.append(mark, body);
+      out.push(row);
+    }
+  }
+  out.push(p('muted', '届ける物は、作って研究机に入れる。研究机は今の研究に要る物だけ受け取る'));
+  ui.openModal('研究帳', out);
+  // 今の研究が見える所まで送る
+  out.find((e) => e.classList?.contains('now'))?.scrollIntoView({ block: 'center' });
+}
+
+// ---- 店（値段の一覧。置くときにその場で買う） ----
+export function shopWindow(ui, tab = 'alch') {
+  const { g } = ui;
+  const out = [
+    tabRow(
+      [
+        { key: 'alch', label: '錬金素材' },
+        { key: 'tool', label: '道具' },
+      ],
+      tab,
+      (t) => shopWindow(ui, t),
+    ),
+    p('muted', '手持ちが無い物は、盤に置くときにその場で買う。外すと手持ちに戻る（売れない）'),
+  ];
+  const lockText = (kind, id) => {
+    const s = unlockSource(kind, id);
+    if (!s) return '';
+    if (s.research) return `研究「${s.name}」（${s.chapter}章）で開く`;
+    return `${s.chapter}章で開く`;
+  };
+  const row = (drawFn, title, lines, locked) => {
+    const d = el('div', `gl${locked ? ' locked' : ''}`);
+    d.append(slotCanvas(36, drawFn));
+    const t = el('div');
+    t.append(el('b', '', title));
+    for (const l of lines) if (l) t.append(p('', l));
+    d.append(t);
+    out.push(d);
+  };
+  for (const m of tab === 'alch' ? Object.keys(ALCH) : []) {
+    const locked = !g.unlocked.alch.includes(m);
+    const src = locked ? lockText('alch', m) : '';
+    if (locked && !src) continue; // この版では開かない物は出さない
+    const have = invCount(g, 'alch', m);
+    row(
+      (c, s) => drawReagent(c, m, 0, 0, s),
+      ALCH[m].name,
+      [
+        `素で落とす：1つ ${fmtSilver(ALCH[m].price)}（落とすたびに払う）。${ALCH_TEXT[m].raw}`,
+        `付与して置く：${have ? `手持ち ${have}` : `1つ ${fmtSilver(ALCH[m].price)}`}＋付与剤 1。${ALCH_TEXT[m].on}`,
+        locked ? src : '',
+      ],
+      locked,
+    );
+  }
+  for (const k of tab === 'tool' ? Object.keys(TOOLS) : []) {
+    if (k === 'source') continue;
+    const locked = !g.unlocked.tool.includes(k);
+    const src = locked ? lockText('tool', k) : '';
+    if (locked && !src) continue;
+    const have = invCount(g, 'tool', k);
+    const price = priceOf('tool', k);
+    row(
+      (c, s) => drawTool(c, { k, dir: 1, m: 'undine' }, 0, 0, s),
+      TOOLS[k].name,
+      [`${have === Infinity ? '只・数の限り無し' : have ? `手持ち ${have}` : price ? `1つ ${fmtSilver(price)}` : '只'}。${TOOL_TEXT[k] ?? ''}`, locked ? src : ''],
+      locked,
+    );
+  }
+  out.push(p('muted', `付与剤：${agentCount(g)}（手持ち ${g.agent}・倉庫のエーテル液 8 で1つ）`));
+  ui.openModal('店', out);
+}
+
+// ---- 記録（増えると嬉しい数だけ） ----
+function fmtTime(ticks) {
+  const s = Math.floor(ticks / TICKS_PER_SEC);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}時間 ${m}分` : `${m}分 ${s % 60}秒`;
+}
+export function recordsWindow(ui) {
+  const { g } = ui;
+  const w = g.world;
+  const out = [];
+  const line = (name, value) => {
+    const d = el('div', 'set');
+    d.append(el('b', '', name), el('span', '', value));
+    out.push(d);
+  };
+  line('遊んだ時間', fmtTime(g.rec.ticks));
+  line('済んだ研究', `${g.rec.research}`);
+  line('売った銀の合計', fmtSilver(w.stats.earned));
+  line('1分の売上の最高', `${fmtSilver(g.rec.bestRate)}/分`);
+  for (const c of CHAPTERS) {
+    const t = g.rec.laps[c.n];
+    if (t !== undefined) line(`${c.n}章に入った時`, fmtTime(t));
+  }
+  const made = Object.entries(w.stats.made).filter(([id, n]) => n > 0 && ITEMS[id]);
+  if (made.length) {
+    out.push(el('h3', '', '作った物'));
+    const box = el('div', 'res-line wrap');
+    for (const [id, n] of made.sort((a, b) => b[1] - a[1])) {
+      const liquid = ITEMS[id].phase !== 'solid' && ITEMS[id].phase !== 'powder';
+      box.append(needChip(id, `${liquid ? Math.floor(n / 8) : n}`));
+    }
+    out.push(box);
+  }
+  ui.openModal('記録', out);
+}
+
+// ---- 研究日誌（章の始め） ----
+export function journalWindow(ui, n) {
+  const c = CHAPTERS.find((c) => c.n === n);
+  if (!c) return;
+  const out = [];
+  const box = el('div', 'journal');
+  for (const l of c.journal) box.append(p('', l));
+  out.push(box);
+  const chips = unlockChips(c.start);
+  if (chips.length) {
+    const d = el('div', 'res-line');
+    d.append(el('span', 'muted', '開いた物：'), ...chips);
+    out.push(d);
+  }
+  const go = el('button', 'btn', '研究帳を見る');
+  go.addEventListener('click', () => researchBook(ui));
+  out.push(go);
+  ui.openModal(`研究日誌　${c.n}章 ${c.name}`, out);
+}
+
+// ---- 区画を開く ----
+export function sectionWindow(ui, sx, sy) {
+  const { g } = ui;
+  const st = sectionState(g, sx, sy);
+  const cost = sectionCost(sx, sy);
+  const out = [];
+  out.push(p('', `16×8 マスの区画。開くと岩が無くなり、物を置けるようになる`));
+  const price = el('div', 'res-line');
+  price.append(el('b', '', `値段：${fmtSilver(cost.coins)}`));
+  for (const [id, n] of Object.entries(cost.items)) price.append(needChip(id, `${n}`));
+  out.push(price);
+  if (st === 'buy') {
+    const b = el('button', 'btn gold', `${fmtSilver(cost.coins)}で開く`);
+    b.addEventListener('click', () => {
+      if (buySection(g, sx, sy)) ui.onBuySection(sx, sy);
+      ui.closeModal();
+    });
+    out.push(b);
+  } else if (st === 'poor') out.push(p('ng', `銀が足りない（あと ${fmtSilver(cost.coins - g.world.coins)}）`));
+  else if (st === 'later') out.push(p('muted', '上の段の区画は 4章から開ける'));
+  else if (st === 'far') out.push(p('muted', '開いた区画の隣だけ開ける'));
+  ui.openModal('区画を開く', out);
+}

@@ -9,8 +9,11 @@
 <body>
 <div id="app">
   <header id="top">
-    <div class="brand">Celestial Works <small>試し場</small></div>
+    <div class="brand">Celestial Works <small id="mode-label"></small></div>
     <div class="silver" title="銀"><span id="silver-icon"></span><b id="coins">0 銀</b><span id="rate" class="rate" title="この30秒の売上を1分あたりにした数">0 銀/分</span></div>
+    <div id="agent" class="agent" title="付与剤（手持ち＋倉庫のエーテル液 8 で1つ）。付与して置くと1つ使い、外すと戻る" hidden><span id="agent-icon"></span><b id="agent-n">0</b></div>
+    <button id="research" class="research" title="今の研究（クリックで研究帳）" hidden></button>
+    <button id="btn-subsidy" class="btn gold" title="銀が 20 より少ないとき、ギルドが 200 銀まで足してくれる（次は3分後）" hidden>ギルドの補助</button>
     <div class="time">
       <button id="btn-play" class="icon" title="止める（Space）"><svg viewBox="0 0 20 20" class="i-pause"><rect x="4" y="3" width="4" height="14" rx="1"/><rect x="12" y="3" width="4" height="14" rx="1"/></svg><svg viewBox="0 0 20 20" class="i-play"><path d="M5 3 L17 10 L5 17 Z"/></svg></button>
       <button id="btn-step" class="icon" title="1刻み進める（.）"><svg viewBox="0 0 20 20"><path d="M3 4 L11 10 L3 16 Z"/><rect x="13" y="4" width="3" height="12" rx="1"/></svg></button>
@@ -18,15 +21,19 @@
       <div id="beat" title="拍"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
     <nav class="menu">
-      <button id="btn-samples" class="btn">お手本</button>
-      <button id="btn-view" class="btn" title="V で切り替え">見え方：ふつう</button>
-      <button id="btn-glossary" class="btn">用語集</button>
-      <button id="btn-settings" class="btn">設定</button>
+      <button id="btn-samples" class="btn"><svg viewBox="0 0 20 20" class="mi"><rect x="3" y="3" width="6" height="6" fill="#cbb8ee"/><rect x="11" y="3" width="6" height="6" fill="none" stroke="#cbb8ee" stroke-width="1.6"/><rect x="3" y="11" width="6" height="6" fill="none" stroke="#cbb8ee" stroke-width="1.6"/><rect x="11" y="11" width="6" height="6" fill="#cbb8ee"/></svg>お手本</button>
+      <button id="btn-book" class="btn" hidden><svg viewBox="0 0 20 20" class="mi"><path d="M3 4 Q6 2.5 10 4.5 Q14 2.5 17 4 V16 Q14 14.5 10 16.5 Q6 14.5 3 16 Z" fill="none" stroke="#cbb8ee" stroke-width="1.6"/><path d="M10 4.5 V16.5" stroke="#cbb8ee" stroke-width="1.4"/></svg>研究帳</button>
+      <button id="btn-shop" class="btn" hidden><svg viewBox="0 0 20 20" class="mi"><path d="M4 7 H16 L15 17 H5 Z" fill="none" stroke="#cbb8ee" stroke-width="1.6"/><path d="M7 7 V5.5 A3 3 0 0 1 13 5.5 V7" fill="none" stroke="#cbb8ee" stroke-width="1.6"/></svg>店</button>
+      <button id="btn-records" class="btn" hidden><svg viewBox="0 0 20 20" class="mi"><rect x="3" y="11" width="3" height="6" fill="#cbb8ee"/><rect x="8.5" y="7" width="3" height="10" fill="#cbb8ee"/><rect x="14" y="3" width="3" height="14" fill="#cbb8ee"/></svg>記録</button>
+      <button id="btn-view" class="btn" title="V で切り替え"><svg viewBox="0 0 20 20" class="mi"><path d="M2 10 Q10 2 18 10 Q10 18 2 10 Z" fill="none" stroke="#cbb8ee" stroke-width="1.6"/><circle cx="10" cy="10" r="2.6" fill="#cbb8ee"/></svg><span id="view-name">見え方：ふつう</span></button>
+      <button id="btn-glossary" class="btn"><svg viewBox="0 0 20 20" class="mi"><circle cx="10" cy="10" r="7.5" fill="none" stroke="#cbb8ee" stroke-width="1.6"/><path d="M7.6 7.8 A2.5 2.5 0 1 1 10.8 10.2 Q10 10.6 10 12" fill="none" stroke="#cbb8ee" stroke-width="1.6"/><circle cx="10" cy="14.6" r="1.1" fill="#cbb8ee"/></svg>用語集</button>
+      <button id="btn-settings" class="btn"><svg viewBox="0 0 20 20" class="mi"><circle cx="10" cy="10" r="3" fill="none" stroke="#cbb8ee" stroke-width="1.8"/><path d="M10 2 V5 M10 15 V18 M2 10 H5 M15 10 H18 M4.3 4.3 L6.4 6.4 M13.6 13.6 L15.7 15.7 M4.3 15.7 L6.4 13.6 M13.6 6.4 L15.7 4.3" stroke="#cbb8ee" stroke-width="1.8" stroke-linecap="round"/></svg>設定</button>
     </nav>
   </header>
   <main id="stage">
     <canvas id="board"></canvas>
     <div id="popup" hidden></div>
+    <div id="toast"></div>
   </main>
   <aside id="side">
     <h2>マウスの下</h2>
@@ -37,10 +44,12 @@
       <p><kbd>左</kbd>置く <kbd>右</kbd>外す <kbd>R</kbd>向き</p>
       <p><kbd>Space</kbd>止める <kbd>.</kbd>1刻み <kbd>F</kbd>速さ</p>
       <p><kbd>V</kbd>見え方 <kbd>WASD</kbd>動かす <kbd>ホイール</kbd>持ち替え</p>
+      <p class="game-only"><kbd>E</kbd>素で落とす／付与して置く</p>
     </div>
   </aside>
   <footer id="hand">
-    <nav id="tabs"><button data-tab="alch">錬金素材</button><button data-tab="tool">道具</button><button data-tab="item">素材</button></nav>
+    <nav id="tabs"><button data-tab="alch">錬金素材</button><button data-tab="tool">道具</button><button data-tab="item">素材</button>
+      <div id="modes" hidden title="E で切り替え"><button data-mode="raw">素で落とす</button><button data-mode="aether">付与して置く</button></div></nav>
     <div id="slots"></div>
     <div id="sub" hidden></div>
   </footer>

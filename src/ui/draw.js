@@ -136,6 +136,24 @@ export function drawTool(ctx, f, x, y, s, opt = {}) {
   ctx.restore();
 }
 
+// まだ開いていない区画の岩（積んだ壁と見分けるため、暗い土の色に石の粒）
+export function rockArt(ctx, x, y, s, bx, by) {
+  ctx.fillStyle = '#19141f';
+  ctx.fillRect(x, y, s, s);
+  let h = ((bx + 1) * 73856093) ^ ((by + 1) * 19349663);
+  const rnd = () => {
+    h = (h * 1103515245 + 12345) & 0x7fffffff;
+    return h / 0x7fffffff;
+  };
+  // 大きめの石を1つ（マスごとに場所と大きさを変える）。粒は少なく、静かに
+  if (rnd() < 0.55) {
+    ctx.fillStyle = '#211b29';
+    ctx.beginPath();
+    ctx.ellipse(x + (0.25 + rnd() * 0.5) * s, y + (0.3 + rnd() * 0.4) * s, s * (0.18 + rnd() * 0.14), s * (0.12 + rnd() * 0.08), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function wallArt(ctx, s, bx, by) {
   ctx.fillStyle = '#4a4458';
   ctx.fillRect(0, 0, s, s);
@@ -294,7 +312,8 @@ export function drawBoard(ctx, w, view, o) {
       const c = w.c[i];
       const f = w.f[i];
       if (f && f.t === 'wall') {
-        drawTool(ctx, 'wall', px, py, cs, { bx: x, by: y });
+        if (f.rock) rockArt(ctx, px, py, cs, x, y);
+        else drawTool(ctx, 'wall', px, py, cs, { bx: x, by: y });
         continue;
       }
       if (c && !solidLike(c)) drawFluid(ctx, c, px, py, cs, o, w, i);

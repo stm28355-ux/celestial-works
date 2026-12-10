@@ -134,6 +134,7 @@ export function gameStep(g) {
     if (a.length > 61) a.shift();
     if (a.length === 61) g.rec.bestRate = Math.max(g.rec.bestRate, a[60] - a[0]);
   }
+  return w.events;
 }
 
 // ---- 区画 ----
