@@ -7,6 +7,7 @@
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "measure": "node tools/measure.mjs",
-    "serve": "node tools/serve.mjs 5231"
+    "serve": "node tools/serve.mjs 5231",
+    "campaign": "node tools/campaign.mjs"
   }
 }

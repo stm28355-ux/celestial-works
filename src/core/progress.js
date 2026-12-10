@@ -1,0 +1,85 @@
+// 章・研究・店・区画の表（docs/plan.md「売る・買う・研究」「章と研究」）。
+// 数（研究の数・褒美・値段）はお手本のボット（tools/campaign.mjs）で直す出発点。
+
+// 盤：最後まで広げて 80×48。区画は 16×8 で 5 列 × 6 段。最初は左下の 2×2 区画（32×16）
+export const GAME_W = 80;
+export const GAME_H = 48;
+export const SEC_W = 16;
+export const SEC_H = 8;
+export const SEC_COLS = GAME_W / SEC_W;
+export const SEC_ROWS = GAME_H / SEC_H;
+export const START_SECTIONS = [
+  [0, 4],
+  [1, 4],
+  [0, 5],
+  [1, 5],
+];
+export const START_COINS = 200;
+
+// 区画の値段。下の2段（最初の段の横）は銀だけ。上の段は4章から、銀と作った物
+const SEC_SILVER = [
+  // 段 0（いちばん下）〜 5（いちばん上）、列 0〜4
+  [0, 0, 120, 240, 400],
+  [0, 0, 160, 300, 480],
+  [400, 480, 600, 760, 900],
+  [700, 800, 960, 1100, 1300],
+  [1100, 1250, 1400, 1600, 1800],
+  [1600, 1800, 2000, 2300, 2600],
+];
+const SEC_ITEMS = [null, null, { cloth: 4 }, { pane: 8 }, { cloth: 8, pane: 8 }, { brocade: 4 }];
+export function sectionLevel(sy) {
+  return SEC_ROWS - 1 - sy;
+}
+export function sectionCost(sx, sy) {
+  const lv = sectionLevel(sy);
+  return { coins: SEC_SILVER[lv][sx], items: SEC_ITEMS[lv] ?? {}, upper: lv >= 2 };
+}
+
+// 道具の値段（壁はただで何個でも）
+export const TOOL_PRICE = { wall: 0, sell: 20, desk: 20, feeder: 30, grate: 4, store: 40, slope: 4, skylight: 0 };
+
+// 章。start：章の始めに開く物。journal：研究日誌（2〜3行、人物は出さない）
+export const CHAPTERS = [
+  {
+    n: 1,
+    name: '素の錬金',
+    start: { alch: ['undine'], tool: ['wall', 'desk', 'feeder'] },
+    journal: ['郊外の古い工房を借りた。百年前の錬金素材は、いまは店で安く買える。', 'まずは水玉を落としてみる。止まるとはじけて水になるはずだ。'],
+  },
+  {
+    n: 2,
+    name: 'エーテル付与',
+    start: { tool: ['store'], flags: ['enchant'] },
+    journal: ['燃やした茎から、紫のもやが立った。これがエーテルらしい。', '付与剤を付けて置いた錬金素材は、もやを吸って働き続ける。'],
+  },
+  {
+    n: 3,
+    name: '運ぶ',
+    start: { alch: ['hermes'], tool: ['slope'] },
+    journal: ['工房が手狭になってきた。物を横へ、上へ運べれば、もっと広く使える。', '星砂は止まると砂になる。砂は火で溶けるだろうか。'],
+  },
+];
+
+// 研究。needs：研究机に届ける物と数（液体は 8 で1つ）。unlock：開く物。reward：褒美の銀と付与剤
+export const RESEARCH = [
+  // 1章 素の錬金
+  { id: 'water', ch: 1, name: '水を届ける', needs: { water: 2 }, unlock: { alch: ['dryad'], tool: ['sell'] }, reward: { coins: 30 } },
+  { id: 'stem', ch: 1, name: '茎を育てる', needs: { stem: 4 }, unlock: { alch: ['gnome'] }, reward: { coins: 40 } },
+  { id: 'fiber', ch: 1, name: '繊維を切る', needs: { fiber: 4 }, unlock: { alch: ['scale'] }, reward: { coins: 40 } },
+  { id: 'ice', ch: 1, name: '氷を作る', needs: { ice: 2 }, unlock: { alch: ['salamander'] }, reward: { coins: 40 } },
+  { id: 'ash', ch: 1, name: '燃やしてみる', needs: { ash: 2 }, unlock: {}, reward: { coins: 60, agent: 4 } },
+  // 2章 エーテル付与
+  { id: 'furnace', ch: 2, name: '付与の火種', needs: { ash: 8 }, unlock: { tool: ['grate'] }, reward: { coins: 60, agent: 2 } },
+  { id: 'vine', ch: 2, name: '付与のつる', needs: { stem: 120 }, unlock: {}, reward: { coins: 80, agent: 2 } },
+  { id: 'farm', ch: 2, name: '繊維畑', needs: { fiber: 140 }, unlock: {}, reward: { coins: 100, agent: 2 } },
+  { id: 'agent', ch: 2, name: '付与剤を作る', needs: { aliquid: 10 }, unlock: {}, reward: { coins: 120 } },
+  { id: 'loop', ch: 2, name: '工房を回す', needs: { fiber: 240, ice: 32 }, unlock: {}, reward: { coins: 150 } },
+  // 3章 運ぶ
+  { id: 'sand', ch: 3, name: '砂', needs: { sand: 16 }, unlock: { alch: ['sylph'] }, reward: { coins: 80 } },
+  { id: 'glass', ch: 3, name: 'ガラス', needs: { glass: 24 }, unlock: { alch: ['pegasus'] }, reward: { coins: 100, agent: 2 } },
+  { id: 'pane', ch: 3, name: 'ガラス板', needs: { pane: 25 }, unlock: {}, reward: { coins: 120, agent: 2 } },
+  { id: 'carry', ch: 3, name: '氷を運び上げる', needs: { ice: 64 }, unlock: {}, reward: { coins: 140, agent: 2 } },
+  { id: 'works', ch: 3, name: '運ぶ工房', needs: { pane: 60, fiber: 120 }, unlock: {}, reward: { coins: 200 } },
+];
+
+export const LAST_CHAPTER_NOW = 3; // 序盤（③）までの版。4章からは工程5 で足す

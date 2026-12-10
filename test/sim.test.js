@@ -90,13 +90,22 @@ test('蒸気は昇る。エーテルは壁で囲めば減らず、格子は通�
   assert.ok([4, 5, 6].some((x) => [0, 1, 2, 3].some((y) => at(open, x, y)?.id === 'aether')));
   assert.ok(totals(open).aether <= 64);
 
+  // 広い部屋の薄いエーテルは消える。細い通り道（両側がふさがったマス）の中では残る
   const thin = fromLayout(`
+    # . . . . . . #
     # . . . . . . #
     # . . エ . . . #
     # # # # # # # #
   `);
   run(thin, 400);
   assert.equal(totals(thin).aether, undefined);
+  const pipe = fromLayout(`
+    # # # # # # # #
+    # エ0.5 . . . . . #
+    # # # # # # # #
+  `);
+  run(pipe, 400);
+  assert.equal(totals(pipe).aether, 0.5);
 });
 
 test('炉はエーテルが無いと止まり、あると氷をゆるめる', () => {
@@ -119,14 +128,15 @@ test('炉はエーテルが無いと止まり、あると氷をゆるめる', ()
   assert.equal(on.stats.aetherUsed, 1);
 });
 
-test('炉は木の物を燃やしてエーテルと灰にする（茎 6・繊維 8）', () => {
+test('炉は木の物を燃やしてエーテルと灰にする（茎 6・繊維 8）。燃やすだけならエーテルを使わない', () => {
   const w = fromLayout(`
-    # エ2 *火 茎 #
+    # . *火 茎 #
     # # # # #
   `);
   step(w);
   assert.equal(at(w, 3, 0).id, 'ash');
-  assert.equal(totals(w).aether, 2 - 1 + 6);
+  assert.equal(totals(w).aether, 6);
+  assert.equal(w.stats.aetherUsed, 0);
   assert.equal(w.stats.aetherMade, 6);
   const w2 = fromLayout(`
     # エ2 *火 繊 #
@@ -146,7 +156,7 @@ test('石刃は切った物を向こう側へはじく', () => {
   assert.equal(at(w, 4, 0).id, 'fiber');
 });
 
-test('鱗は満ちた水だけ氷にし、満ちたエーテルだけ液にする', () => {
+test('鱗は満ちた水だけ氷にし、小部屋（4方が据え付けの物）の濃いエーテル（6 以上）だけ液にする。動力はほかのエーテルから先に取る', () => {
   const w = fromLayout(`
     # # エ4 # #
     # 水 *鱗 水5 #
@@ -156,23 +166,54 @@ test('鱗は満ちた水だけ氷にし、満ちたエーテルだけ液にす�
   assert.equal(at(w, 1, 1).id, 'ice');
   assert.equal(at(w, 3, 1).id, 'water');
 
+  // 閉じた小部屋の濃いエーテルを液にし、動力は鱗の横の通り道から取る
   const a = fromLayout(`
-    # # # #
-    # エ *鱗 #
-    # エ3 # #
+    # # # # #
+    # エ6 *鱗 エ3 #
+    # # # # #
   `);
   step(a);
-  // 満ちたエーテルは使った 1 を引くと 7 なので液にならない。動力には使える
-  assert.equal(fx(a, 2, 1).st, 'idle');
+  assert.equal(totals(a).aliquid, 6);
+  assert.equal(totals(a).aether, 2);
+  // 通り道の中の濃いエーテルは液にならない（動力に使うだけ）。隣に物が詰まっていても、据え付けの物でなければ小部屋ではない
+  const open = fromLayout(`
+    # # # # #
+    # エ7 *鱗 # #
+    # エ7 # # #
+  `);
+  step(open);
+  assert.equal(totals(open).aliquid, undefined);
+  const plugged = fromLayout(`
+    # # # # #
+    # エ7 *鱗 # #
+    # 砂 # # #
+    # # # # #
+  `);
+  step(plugged);
+  assert.equal(totals(plugged).aliquid, undefined);
+  // 薄いエーテルは液にならない
+  const thin = fromLayout(`
+    # # # # #
+    # エ5 *鱗 エ3 #
+    # # # # #
+  `);
+  step(thin);
+  assert.equal(fx(thin, 2, 1).st, 'idle');
+  // ほかに動力が無ければ、液にするマスから取る（取った後も 6 以上のときだけ）
   const b = fromLayout(`
-    # # エ #
+    # # # #
     # エ *鱗 #
     # # # #
   `);
   step(b);
-  // 片方を動力に使い、もう片方の満ちたエーテルを液にする
-  assert.equal(totals(b).aliquid, 8);
-  assert.equal(totals(b).aether, 7);
+  assert.equal(totals(b).aliquid, 7);
+  const c = fromLayout(`
+    # # # #
+    # エ6.5 *鱗 #
+    # # # #
+  `);
+  step(c);
+  assert.equal(fx(c, 2, 1).st, 'idle');
 });
 
 test('星砂はガラスを砂に砕く', () => {
@@ -467,4 +508,16 @@ test('炉は、たまったエーテルの出口が無いと「つかえ」', ()
   assert.equal(at(w, 1, 0)?.id, 'ash');
   assert.equal(fx(w, 1, 1).st, 'jam');
   assert.ok(fx(w, 1, 1).buf > 0);
+});
+
+test('つるの伸びる先が受け取る道具なら、茎はそこへ入る（売り口なら売れる）', () => {
+  const w = fromLayout(`
+    # # 売 # #
+    # 源 *つ 水 #
+    # # # # #
+  `);
+  const c0 = w.coins;
+  step(w);
+  assert.equal(w.coins, c0 + 2);
+  assert.equal(w.stats.made.stem, 1);
 });

@@ -12,6 +12,7 @@
 import {
   AE,
   AETHER_COST,
+  AETHER_DENSE,
   AETHER_MAX,
   AETHER_SPREAD,
   ALCH,
@@ -183,19 +184,52 @@ function resting(w, i, held) {
 // ---- エーテルを使う ----
 // keep：できれば使わないマス（鱗が液にしたい満ちたエーテル）
 // cost は 1 単位で数える
+// 仕掛けが使えるエーテル：隣のマスから、エーテルの通れるマス（空き・エーテル・格子）をたどり、
+// 近い方から AETHER_REACH マスの中にあるエーテルを使う（電力のように通り道から使う）
+export const AETHER_REACH = 64;
+const reachDist = new Map();
+function passable(w, n) {
+  const f = w.f[n];
+  if (f && !(f.t === 'tool' && f.k === 'grate')) return false;
+  return !w.c[n] || isAether(w.c[n]);
+}
+function aetherReach(w, i) {
+  reachDist.clear();
+  const out = [];
+  const queue = [];
+  for (const n of around(w, i)) {
+    if (n >= 0 && passable(w, n) && !reachDist.has(n)) {
+      reachDist.set(n, 1);
+      queue.push(n);
+    }
+  }
+  for (let q = 0; q < queue.length && q < AETHER_REACH; q++) {
+    const n = queue[q];
+    if (w.c[n]) out.push(n);
+    for (const m of around(w, n)) {
+      if (m < 0 || m === i || reachDist.has(m) || !passable(w, m)) continue;
+      reachDist.set(m, reachDist.get(n) + 1);
+      queue.push(m);
+    }
+  }
+  return out;
+}
 function drawAether(w, i, cost, keep = null) {
   // 試し場の源の隣なら、いつでも使える
   if (around(w, i).some((n) => n >= 0 && w.f[n]?.k === 'source')) {
     w.stats.aetherUsed += cost;
     return true;
   }
-  const ns = around(w, i).filter((n) => n >= 0 && isAether(w.c[n]));
+  const ns = aetherReach(w, i);
   const sum = ns.reduce((s, n) => s + w.c[n].amt, 0);
   if (sum < cost * AE) return false;
   let need = cost * AE;
-  // 残したいマスは後。ほかは濃いマスから（同じなら上・右・下・左の順）
+  // 残したいマスは後。ほかは近いマスから、同じ近さなら濃いマスから
   const kept = (n) => (keep && keep.has(n) ? 1 : 0);
-  const order = ns.map((n, k) => [n, k]).sort((a, b) => kept(a[0]) - kept(b[0]) || w.c[b[0]].amt - w.c[a[0]].amt || a[1] - b[1]);
+  const order = ns.map((n, k) => [n, k]).sort((a, b) => kept(a[0]) - kept(b[0]) || dist(a[0]) - dist(b[0]) || w.c[b[0]].amt - w.c[a[0]].amt || a[1] - b[1]);
+  function dist(n) {
+    return reachDist.get(n);
+  }
   for (const [n] of order) {
     if (need === 0) break;
     const take = Math.min(need, w.c[n].amt);
@@ -204,6 +238,13 @@ function drawAether(w, i, cost, keep = null) {
     if (w.c[n].amt === 0) w.c[n] = null;
   }
   w.stats.aetherUsed += cost;
+  return true;
+}
+
+// エーテルを使わずに働いた（炉が燃やすだけのとき）
+function work(w, f) {
+  f.st = 'work';
+  f.wt = w.tick;
   return true;
 }
 
@@ -218,26 +259,22 @@ function power(w, i, f, keep = null) {
   return false;
 }
 
-// 炉にたまったエーテルを隣へ出す
-// エーテルの入ったマスへ先に出す（通り道につながっていれば、空いた口から漏らさない）
+// 炉にたまったエーテルを隣へ出す。薄いマスから先に満たす（炉の横の小部屋は満ちるまで先に入る）
 function emitAether(w, i, f) {
   if (!f.buf) return 0;
   const before = f.buf;
   const [u, r, d, l] = around(w, i);
   const ns = [u, l, r, d].filter((n) => n >= 0 && fluidOK(w, n));
-  const order = [...ns.filter((n) => isAether(w.c[n])), ...ns.filter((n) => !w.c[n])];
-  for (const n of order) {
-    if (f.buf === 0) break;
-    const t = w.c[n];
-    if (!t) {
-      const a = Math.min(f.buf, AETHER_MAX);
-      w.c[n] = { id: 'aether', amt: a, mv: w.tick };
-      f.buf -= a;
-    } else if (t.id === 'aether' && t.amt < AETHER_MAX) {
-      const a = Math.min(f.buf, AETHER_MAX - t.amt);
-      t.amt += a;
-      f.buf -= a;
-    }
+  const outs = ns.filter((n) => !w.c[n] || isAether(w.c[n]));
+  const amt = (n) => (w.c[n] ? w.c[n].amt : 0);
+  // 1 ずつ、いちばん薄いマスへ（同じなら上・左・右・下の順）
+  while (f.buf > 0) {
+    let best = -1;
+    for (const n of outs) if (amt(n) < AETHER_MAX && (best < 0 || amt(n) < amt(best))) best = n;
+    if (best < 0) break;
+    if (!w.c[best]) w.c[best] = { id: 'aether', amt: 0, mv: w.tick };
+    w.c[best].amt += 1;
+    f.buf -= 1;
   }
   return before - f.buf;
 }
@@ -287,7 +324,8 @@ function canFirm(w, n) {
   if (!to) return false;
   const toPh = ITEMS[to].phase;
   if (toPh === 'solid') return c.amt === FLUID_FULL && !w.f[n];
-  if (c.id === 'aether') return c.amt === AETHER_MAX; // 薄いエーテルは動力。満ちた所だけ液になる
+  // 薄いエーテルは動力。小部屋（4方が壁・道具・錬金素材で囲まれたマス。格子は抜ける）の濃いエーテル（6 以上）だけ液になる
+  if (c.id === 'aether') return c.amt >= AETHER_DENSE && around(w, n).every((m) => m < 0 || (w.f[m] && !(w.f[m].t === 'tool' && w.f[m].k === 'grate')));
   return true;
 }
 function applyFirm(w, n) {
@@ -297,7 +335,7 @@ function applyFirm(w, n) {
     w.c[n] = { id: to, mv: w.tick };
     noteMade(w, to);
   } else {
-    const amt = c.id === 'aether' ? c.amt / AE : c.amt;
+    const amt = c.id === 'aether' ? Math.floor(c.amt / AE) : c.amt; // 1 に満たない端は消える
     w.c[n] = { id: to, amt, mv: w.tick };
     noteMade(w, to, amt);
   }
@@ -324,7 +362,13 @@ function applyConvert(w, n, table, from) {
   if (dx !== 1 && dx !== -1) return;
   const x = n % w.W;
   if (x + dx < 0 || x + dx >= w.W) return;
-  enterSolid(w, n, n + dx);
+  knockAside(w, n, n + dx);
+}
+// はじく：はじく先のエーテルは、入れ替えずにつながった通り道へ逃がす（切った後のマスに閉じ込めない）
+function knockAside(w, n, far) {
+  if (w.f[far] || isSolidLike(w.c[far])) return false;
+  if (isAether(w.c[far])) displace(w, far);
+  return enterSolid(w, n, far);
 }
 
 function canTransmute(c) {
@@ -437,6 +481,10 @@ function lift(w, cells) {
 }
 
 // つる：茎の列のいちばん上の上のマス
+// 茎の伸びる先が、茎を受け取る道具（売り口・倉庫・研究机）か
+function stemInto(w, k) {
+  return k >= 0 && w.f[k]?.t === 'tool' && accepts(w, k, { id: 'stem' });
+}
 function vineTop(w, i) {
   let k = i - w.W;
   while (k >= 0 && !w.f[k] && w.c[k] && w.c[k].id === 'stem') k -= w.W;
@@ -453,10 +501,35 @@ function stemRoom(w, k) {
   const v = w.c[u];
   return !v || isAiry(v) || (v.id === t.id && v.amt + t.amt <= FLUID_FULL);
 }
+// k のエーテルを、つながった通り道の近いマスへ移す（入りきらない分は消える）。k は空になる
+function displace(w, k) {
+  const t = w.c[k];
+  w.c[k] = null;
+  if (!isAether(t)) return;
+  let left = t.amt;
+  const seen = new Set([k]);
+  const queue = around(w, k).filter((n) => n >= 0 && passable(w, n));
+  queue.forEach((n) => seen.add(n));
+  for (let q = 0; q < queue.length && q < AETHER_REACH && left > 0; q++) {
+    const n = queue[q];
+    const a = Math.min(left, AETHER_MAX - (w.c[n]?.amt ?? 0));
+    if (a > 0) {
+      if (!w.c[n]) w.c[n] = { id: 'aether', amt: 0, mv: w.tick };
+      w.c[n].amt += a;
+      left -= a;
+    }
+    for (const m of around(w, n)) {
+      if (m < 0 || seen.has(m) || !passable(w, m)) continue;
+      seen.add(m);
+      queue.push(m);
+    }
+  }
+}
 function placeStem(w, k) {
   if (!stemRoom(w, k)) return false;
   const t = w.c[k];
-  if (t && isAiry(t) && !pushAiry(w, k)) return false;
+  // 気体・エーテルは押しのける。隣に逃がせなければ、エーテルはつながった通り道の近い所へ移す（気体は消える）
+  if (t && isAiry(t) && !pushAiry(w, k)) displace(w, k);
   if (t && isLiquid(t)) {
     const u = k - w.W;
     const v = w.c[u];
@@ -527,7 +600,9 @@ function beatPhase(w, held) {
         return !!k;
       });
       const burnable = ns.some((n) => loosenKind(w.c[n]) === 'burn');
-      if (targets.length && power(w, i, f)) {
+      // 燃やすのはエーテルを作る働きなので、エーテルを使わない。ゆるめるときだけ 1 使う
+      const melt = targets.some((n) => loosenKind(w.c[n]) !== 'burn');
+      if (targets.length && (melt ? power(w, i, f) : work(w, f))) {
         for (const n of targets) {
           const c = w.c[n];
           if (loosenKind(c) === 'burn') {
@@ -541,10 +616,12 @@ function beatPhase(w, held) {
         }
       } else if (!targets.length) f.st = (burnable || f.clog) && f.buf ? 'jam' : 'idle'; // 出口が無くて燃やせない／たまったまま
     } else if (f.m === 'scale') {
+      // 濃いエーテルを液にするときの動力は、ほかのエーテルから先に取り、無ければ液にするマスから取る
+      // （そのとき、取った後も濃いままのマスだけ液にする。取るだけで液にならない空回りをしない）
       let targets = ns.filter((n) => canFirm(w, n));
-      // 満ちたエーテルしか無ければ、動力に使うと満ちなくなるので働かない
-      const fuel = around(w, i).filter((n) => n >= 0 && isAether(w.c[n]) && !targets.includes(n)).reduce((s, n) => s + w.c[n].amt, 0);
-      if (fuel < AETHER_COST.default * AE && targets.length === 1 && w.c[targets[0]].id === 'aether') targets = [];
+      const cost = AETHER_COST.default * AE;
+      const other = aetherReach(w, i).filter((n) => !targets.includes(n)).reduce((s, n) => s + w.c[n].amt, 0);
+      if (other < cost) targets = targets.filter((n) => w.c[n].id !== 'aether' || w.c[n].amt >= AETHER_DENSE + cost);
       if (targets.length && power(w, i, f, new Set(targets))) {
         for (const n of targets) {
           if (!w.c[n] || !canFirm(w, n)) continue; // 使ったエーテルのマスが消えたとき
@@ -565,7 +642,7 @@ function beatPhase(w, held) {
         }
         for (const n of knock) {
           if (changed.has(n) || !w.c[n] || !canKnock(w, n, n - i)) continue;
-          enterSolid(w, n, n + (n - i));
+          knockAside(w, n, n + (n - i));
           changed.add(n + (n - i));
         }
       } else if (!targets.length && !knock.length) f.st = 'idle';
@@ -681,7 +758,7 @@ function beatPhase(w, held) {
       // 置けなかった分は出さない
     } else if (f.m === 'dryad') {
       const top = vineTop(w, i);
-      const free = (k) => stemRoom(w, k);
+      const free = (k) => stemRoom(w, k) || stemInto(w, k);
       const hasWater = waterAround(w, i, f) >= FLUID_FULL;
       if (!free(top) || !hasWater) {
         f.st = free(top) ? 'idle' : 'jam'; // 水を待つ／上がふさがってつかえ
@@ -697,6 +774,12 @@ function beatPhase(w, held) {
       }
       let k = top;
       for (let g = 0; g < grow; g++) {
+        if (stemInto(w, k)) {
+          // 伸びた茎は上の道具へ入る（売り口なら売れる）
+          noteMade(w, 'stem');
+          receive(w, k, { id: 'stem' });
+          continue;
+        }
         if (!placeStem(w, k)) break;
         k -= w.W;
       }
@@ -706,13 +789,17 @@ function beatPhase(w, held) {
     const c = w.c[i];
     if (!c || c.re !== 'dryad' || changed.has(i)) continue;
     const k = i - w.W;
-    if (k < 0 || w.f[k]) continue;
+    const into = stemInto(w, k);
+    if (k < 0 || (w.f[k] && !into)) continue;
     const up = w.c[k];
-    const free = stemRoom(w, k) || up?.id === 'water';
+    const free = into || stemRoom(w, k) || up?.id === 'water';
     if (!free || waterAround(w, i, null) < FLUID_FULL) continue;
     takeWater(w, i);
     gone(i);
-    placeStem(w, k);
+    if (into) {
+      noteMade(w, 'stem');
+      receive(w, k, { id: 'stem' });
+    } else placeStem(w, k);
     changed.add(i);
   }
 
@@ -926,20 +1013,30 @@ function slidePhase(w, held) {
 }
 
 // ---- 流れる（液体） ----
+// 横のマスの下が空いていれば、液体は残り 1 でもそちらへこぼれる（ふちに 1 だけ残って止まらない）
+function canDrip(w, k, c) {
+  if (!isLiquid(c)) return false;
+  const j = k + w.W;
+  if (j >= w.c.length || !fluidOK(w, j)) return false;
+  const t = w.c[j];
+  return !t || isAiry(t) || (t.id === c.id && t.amt < FLUID_FULL);
+}
 function levelSide(w, i, c, flip) {
   const x = i % w.W;
   for (const dx of flip ? [1, -1] : [-1, 1]) {
-    if (c.amt < 2) break;
+    if (c.amt < 1) break;
     const sx = x + dx;
     if (sx < 0 || sx >= w.W) continue;
     const k = i + dx;
     if (!fluidOK(w, k)) continue;
+    const drip = canDrip(w, k, c);
+    if (c.amt < 2 && !drip) break;
     const t = w.c[k];
     if (!t) {
       w.c[k] = { id: c.id, amt: 1, mv: w.tick };
       c.amt -= 1;
     } else if (t.id === c.id) {
-      if (c.amt - t.amt >= 2) {
+      if (c.amt - t.amt >= 2 || (drip && c.amt > t.amt)) {
         t.amt += 1;
         c.amt -= 1;
       }
@@ -994,6 +1091,7 @@ function flowPhase(w) {
         }
       }
       levelSide(w, i, c, flip);
+      if (c.amt === 0) w.c[i] = null;
     }
   }
 }
@@ -1114,10 +1212,15 @@ export function isBeat(w) {
 }
 
 // 1 に満たない薄いエーテルは、拍ごとに 1/8 ずつ空気に溶けて消える（漏れたエーテルが部屋に残らない）
+// 1 より薄いエーテルは、広い所でだけ消える。細い通り道（向かい合う2面がふさがったマス・行き止まり）の中では残る
+function narrow(w, i) {
+  const [u, r, d, l] = around(w, i).map((j) => j < 0 || (w.f[j] && !(w.f[j].t === 'tool' && w.f[j].k === 'grate')) || isSolidLike(w.c[j]));
+  return (u && d) || (l && r) || u + r + d + l >= 3;
+}
 function fadeAether(w) {
   for (let i = 0; i < w.c.length; i++) {
     const c = w.c[i];
-    if (!c || c.id !== 'aether' || c.amt >= AE) continue;
+    if (!c || c.id !== 'aether' || c.amt >= AE || narrow(w, i)) continue;
     c.amt -= 1;
     w.stats.aetherFaded = (w.stats.aetherFaded ?? 0) + 1 / AE;
     if (c.amt <= 0) w.c[i] = null;

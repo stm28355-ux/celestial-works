@@ -79,6 +79,8 @@ export const FLUID_FULL = 8; // 1マスの量の上限。8 で1つ分
 // 細かく持つと、隣と差の半分ずつ動かしても遠くまで届く（電力のように通り道を伝う）
 export const AE = 8;
 export const AETHER_MAX = AE * FLUID_FULL;
+// 鱗が液にできる濃いエーテル（6 以上）。薄いエーテルは動力、濃いエーテルは材料
+export const AETHER_DENSE = 6 * AE;
 // エーテルが広がる回数（1拍に）。1刻みには ceil(これ÷拍の長さ) 回。
 // 仕掛けは1拍ごとにエーテルを使うので、拍の長さを変えても届き方が変わらないように拍で数える
 export let AETHER_SPREAD = 16;
