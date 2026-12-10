@@ -71,6 +71,7 @@ export const TOOLS = {
   store: { name: '倉庫', token: '倉' },
   slope: { name: '坂', token: '坂', dir: true },
   skylight: { name: '天窓', token: '天' },
+  source: { name: 'エーテルの源', token: '源', trialOnly: true }, // 試し場だけ：隣のエーテルを満たし続ける
 };
 
 export const FLUID_FULL = 8; // 1マスの量の上限。8 で1つ分

@@ -4,15 +4,53 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Celestial Works</title>
-<style>
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #1b1830; color: #efe6ff; font-family: system-ui, sans-serif; }
-  p { opacity: .8; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <h1>Celestial Works</h1>
-  <p>錬金工房の縦型2D工場。いま作っています。</p>
-</main>
+<div id="app">
+  <header id="top">
+    <div class="brand">Celestial Works <small>試し場</small></div>
+    <div class="silver" title="銀"><span id="silver-icon"></span><b id="coins">0 銀</b><span id="rate" class="rate" title="この30秒の売上（1分あたり）">0/分</span></div>
+    <div class="time">
+      <button id="btn-play" class="icon" title="止める（Space）"><svg viewBox="0 0 20 20" class="i-pause"><rect x="4" y="3" width="4" height="14" rx="1"/><rect x="12" y="3" width="4" height="14" rx="1"/></svg><svg viewBox="0 0 20 20" class="i-play"><path d="M5 3 L17 10 L5 17 Z"/></svg></button>
+      <button id="btn-step" class="icon" title="1刻み進める（.）"><svg viewBox="0 0 20 20"><path d="M3 4 L11 10 L3 16 Z"/><rect x="13" y="4" width="3" height="12" rx="1"/></svg></button>
+      <div class="speeds" title="速さ（F）"><button data-speed="1">×1</button><button data-speed="2">×2</button><button data-speed="4">×4</button></div>
+      <div id="beat" title="拍"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <nav class="menu">
+      <button id="btn-samples" class="btn">お手本</button>
+      <button id="btn-view" class="btn" title="V で切り替え">見え方：ふつう</button>
+      <button id="btn-glossary" class="btn">用語集</button>
+      <button id="btn-settings" class="btn">設定</button>
+    </nav>
+  </header>
+  <main id="stage">
+    <canvas id="board"></canvas>
+    <div id="popup" hidden></div>
+  </main>
+  <aside id="side">
+    <h2>マウスの下</h2>
+    <div id="under"></div>
+    <h2>手に持っている物</h2>
+    <div id="handinfo"></div>
+    <div class="keys">
+      <p><kbd>左</kbd>置く <kbd>右</kbd>外す <kbd>R</kbd>向き</p>
+      <p><kbd>Space</kbd>止める <kbd>.</kbd>1刻み <kbd>F</kbd>速さ</p>
+      <p><kbd>V</kbd>見え方 <kbd>WASD</kbd>動かす <kbd>ホイール</kbd>大きさ</p>
+    </div>
+  </aside>
+  <footer id="hand">
+    <nav id="tabs"><button data-tab="alch">錬金素材</button><button data-tab="tool">道具</button><button data-tab="item">素材</button></nav>
+    <div id="slots"></div>
+    <div id="sub" hidden></div>
+  </footer>
+  <div id="modal" hidden>
+    <div class="win">
+      <div class="win-head"><b id="modal-title"></b><button id="modal-close" class="btn small">閉じる</button></div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="src/ui/main.js"></script>
 </body>
 </html>

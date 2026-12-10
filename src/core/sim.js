@@ -66,9 +66,9 @@ function receive(w, j, c) {
       f.fl[c.id] = (f.fl[c.id] ?? 0) + c.amt;
       while (f.fl[c.id] >= FLUID_FULL) {
         f.fl[c.id] -= FLUID_FULL;
-        sold(w, c.id);
+        sold(w, c.id, j);
       }
-    } else sold(w, c.id);
+    } else sold(w, c.id, j);
     return true;
   }
   if (f.k === 'desk') {
@@ -78,9 +78,9 @@ function receive(w, j, c) {
       f.fl[c.id] = (f.fl[c.id] ?? 0) + c.amt;
       while (f.fl[c.id] >= FLUID_FULL && (w.research.got[c.id] ?? 0) < w.research.needs[c.id]) {
         f.fl[c.id] -= FLUID_FULL;
-        delivered(w, c.id);
+        delivered(w, c.id, j);
       }
-    } else delivered(w, c.id);
+    } else delivered(w, c.id, j);
     return true;
   }
   if (f.k === 'store') {
@@ -96,18 +96,18 @@ function receive(w, j, c) {
   return false;
 }
 
-function sold(w, id) {
+function sold(w, id, i) {
   const p = ITEMS[id].price;
   w.coins += p;
   w.stats.earned += p;
   w.stats.sold[id] = (w.stats.sold[id] ?? 0) + 1;
-  w.events.push({ t: 'sell', id, coins: p });
+  w.events.push({ t: 'sell', id, coins: p, i });
 }
 
-function delivered(w, id) {
+function delivered(w, id, i) {
   w.research.got[id] = (w.research.got[id] ?? 0) + 1;
   w.stats.delivered[id] = (w.stats.delivered[id] ?? 0) + 1;
-  w.events.push({ t: 'desk', id });
+  w.events.push({ t: 'desk', id, i });
 }
 
 // ---- 動かす部品 ----
@@ -170,6 +170,11 @@ function resting(w, i, held) {
 // keep：できれば使わないマス（鱗が液にしたい満ちたエーテル）
 // cost は 1 単位で数える
 function drawAether(w, i, cost, keep = null) {
+  // 試し場の源の隣なら、いつでも使える
+  if (around(w, i).some((n) => n >= 0 && w.f[n]?.k === 'source')) {
+    w.stats.aetherUsed += cost;
+    return true;
+  }
   const ns = around(w, i).filter((n) => n >= 0 && isAether(w.c[n]));
   const sum = ns.reduce((s, n) => s + w.c[n].amt, 0);
   if (sum < cost * AE) return false;
@@ -192,6 +197,7 @@ function power(w, i, f, keep = null) {
   const cost = AETHER_COST[f.m] ?? AETHER_COST.default;
   if (drawAether(w, i, cost, keep)) {
     f.st = 'work';
+    f.wt = w.tick; // 働いた刻み（画面の光）
     return true;
   }
   f.st = 'starve';
@@ -723,6 +729,16 @@ function toolPhase(w) {
   for (let i = 0; i < w.f.length; i++) {
     const f = w.f[i];
     if (!f || f.t !== 'tool') continue;
+    if (f.k === 'source') {
+      // 試し場だけの道具：隣の空きかエーテルのマスを満たす
+      for (const n of around(w, i)) {
+        if (n < 0 || !fluidOK(w, n)) continue;
+        const t = w.c[n];
+        if (!t) w.c[n] = { id: 'aether', amt: AETHER_MAX, mv: w.tick };
+        else if (isAether(t)) t.amt = AETHER_MAX;
+      }
+      continue;
+    }
     const j = i + w.W;
     if (j >= w.c.length || w.f[j]) continue;
     if (f.k === 'feeder') {
@@ -739,20 +755,28 @@ function toolPhase(w) {
       w.coins -= price;
       w.stats.spent += price;
       f.st = 'work';
-      w.events.push({ t: 'buy', m: f.m, coins: price });
-    } else if (f.k === 'store' && f.out && (f.stock[f.out] ?? 0) > 0) {
+      w.events.push({ t: 'buy', m: f.m, coins: price, i });
+    } else if (f.k === 'store' && f.out && (f.endless || (f.stock[f.out] ?? 0) > 0)) {
+      // endless：試し場の倉庫は何でも出せる（減らない）
       const ph = ITEMS[f.out].phase;
       if (ph === 'solid' || ph === 'powder') {
-        if (w.c[j] && !isAiry(w.c[j])) continue;
-        if (w.c[j] && !pushAiry(w, j)) continue;
+        if ((w.c[j] && !isAiry(w.c[j])) || (w.c[j] && !pushAiry(w, j))) {
+          f.st = 'jam';
+          continue;
+        }
         w.c[j] = { id: f.out, mv: w.tick };
-        f.stock[f.out] -= 1;
+        if (!f.endless) f.stock[f.out] -= 1;
       } else {
-        if (w.c[j]) continue;
-        const a = Math.min(FLUID_FULL, f.stock[f.out]);
+        if (w.c[j]) {
+          f.st = 'jam';
+          continue;
+        }
+        const a = f.endless ? (ph === 'aether' ? AETHER_MAX : FLUID_FULL) : Math.min(FLUID_FULL, f.stock[f.out]);
         w.c[j] = { id: f.out, amt: a, mv: w.tick };
-        f.stock[f.out] -= a;
+        if (!f.endless) f.stock[f.out] -= a;
       }
+      f.st = 'work';
+      f.wt = w.tick;
     }
   }
 }
