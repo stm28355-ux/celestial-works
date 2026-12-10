@@ -46,9 +46,9 @@ export const ITEMS = {
 };
 
 // 錬金素材（11）。price：店の値段（仕入れ口で1つ落とすときも同じ）。
-// dir：向きを持つ（角笛）。noAether：付与できない（鉛）。
+// dir：向きを持つ（角笛）。fixDir：置いたときだけ向きを持つ（泉の口）。noAether：付与できない（鉛）。
 export const ALCH = {
-  undine: { name: 'ウンディーネの水玉', short: '水玉', token: '玉', attr: 'water', price: 2 },
+  undine: { name: 'ウンディーネの水玉', short: '水玉', token: '玉', attr: 'water', price: 2, fixDir: true },
   salamander: { name: 'サラマンダーの火種', short: '火種', token: '火', attr: 'fire', price: 3 },
   scale: { name: '氷竜の鱗', short: '鱗', token: '鱗', attr: 'cold', price: 3 },
   dryad: { name: 'ドリアードのつる', short: 'つる', token: 'つ', attr: 'wood', price: 3 },
@@ -74,6 +74,10 @@ export const TOOLS = {
 };
 
 export const FLUID_FULL = 8; // 1マスの量の上限。8 で1つ分
+// エーテルは中で 1 を 8 に分けて持つ（1マス最大 64）。画面と費用は 1 単位で数える。
+// 細かく持つと、隣と差の半分ずつ動かしても遠くまで届く（電力のように通り道を伝う）
+export const AE = 8;
+export const AETHER_MAX = AE * FLUID_FULL;
 
 // 火：1段ゆるめる（固体→液体→気体）。液体・気体は量をそのまま、固体・粉は 8 になる。
 export const LOOSEN = {

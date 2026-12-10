@@ -14,7 +14,7 @@
 //   錬金素材   { t: 'alc', m, mode: 'aether'|'rune', rune, dir }
 //   道具       { t: 'tool', k, dir, ... }
 
-import { ALCH, ATTRS, FLUID_FULL, ITEMS, TOOLS } from './data.js';
+import { AE, ALCH, ATTRS, FLUID_FULL, ITEMS, TOOLS } from './data.js';
 
 export const DEFAULTS = { beatLen: 4, coins: 200 };
 
@@ -77,8 +77,15 @@ function parseContent(s) {
   for (const tok of ITEM_TOKENS) {
     if (!s.startsWith(tok)) continue;
     const rest = s.slice(tok.length);
-    if (rest !== '' && !/^\d+$/.test(rest)) continue;
     const id = ITEM_BY_TOKEN.get(tok);
+    if (id === 'aether') {
+      // エーテルは 1 単位で書く（細かい分は小数。例 エ2.5）
+      if (rest !== '' && !/^\d+(\.\d+)?$/.test(rest)) continue;
+      const amt = Math.round((rest === '' ? FLUID_FULL : Number(rest)) * AE);
+      if (amt < 1 || amt > FLUID_FULL * AE) throw new Error(`エーテルの量は 8 まで：${s}`);
+      return { id, amt };
+    }
+    if (rest !== '' && !/^\d+$/.test(rest)) continue;
     const ph = ITEMS[id].phase;
     if (ph === 'solid' || ph === 'powder') {
       if (rest !== '') throw new Error(`固体・粉に量は付けません：${s}`);
@@ -152,8 +159,8 @@ export function fromLayout(text, opts = {}) {
 
 const DIR_CHAR = (d) => (d < 0 ? '<' : '>');
 
-function alchToken(m, dir) {
-  return ALCH[m].token + (ALCH[m].dir ? DIR_CHAR(dir) : '');
+function alchToken(m, dir, fixed = false) {
+  return ALCH[m].token + (ALCH[m].dir || (fixed && ALCH[m].fixDir) ? DIR_CHAR(dir) : '');
 }
 
 export function contentToken(c) {
@@ -161,6 +168,7 @@ export function contentToken(c) {
   if (c.re) return '!' + alchToken(c.re, c.dir);
   const d = ITEMS[c.id];
   if (d.phase === 'solid' || d.phase === 'powder') return d.token;
+  if (c.id === 'aether') return d.token + (c.amt === FLUID_FULL * AE ? '' : String(c.amt / AE));
   return d.token + (c.amt === FLUID_FULL ? '' : String(c.amt));
 }
 
@@ -168,8 +176,8 @@ export function cellToken(f, c) {
   if (!f) return c ? contentToken(c) : '.';
   if (f.t === 'wall') return '#';
   if (f.t === 'alc') {
-    if (f.mode === 'rune') return '@' + ATTRS[f.rune].name[0] + alchToken(f.m, f.dir);
-    return '*' + alchToken(f.m, f.dir);
+    if (f.mode === 'rune') return '@' + ATTRS[f.rune].name[0] + alchToken(f.m, f.dir, true);
+    return '*' + alchToken(f.m, f.dir, true);
   }
   if (f.k === 'feeder') return '仕:' + alchToken(f.m, f.dir);
   if (f.k === 'slope') return '坂' + DIR_CHAR(f.dir);
@@ -193,7 +201,7 @@ export function totals(w) {
   for (const c of w.c) {
     if (!c) continue;
     const k = c.re ? '!' + c.re : c.id;
-    t[k] = (t[k] ?? 0) + (c.amt ?? 1);
+    t[k] = (t[k] ?? 0) + (c.id === 'aether' ? c.amt / AE : (c.amt ?? 1));
   }
   return t;
 }

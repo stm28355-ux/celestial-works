@@ -62,7 +62,7 @@ test('液体はならして量が変わらない。重い液体は下へ', () =>
   assert.ok([1, 2, 3, 4].some((x) => at(w, x, 2)?.id === 'mgold'));
 });
 
-test('蒸気は昇り、エーテルは格子を通り壁は通らない。量は変わらない', () => {
+test('蒸気は昇る。エーテルは壁で囲めば減らず、格子は通る。薄いエーテルは消えていく', () => {
   const g = fromLayout(`
     # . . #
     # . . #
@@ -73,20 +73,30 @@ test('蒸気は昇り、エーテルは格子を通り壁は通らない。量�
   assert.equal(totals(g).steam, 8);
   assert.ok([1, 2].some((x) => at(g, x, 0)?.id === 'steam'));
 
-  const w = fromLayout(`
-    # エ エ # . . #
-    # エ エ 格 . . #
-    # エ エ # . . #
-    # エ エ # . . #
-    # # # # # # #
+  const room = `
+    # エ エ # . . . #
+    # エ エ X . . . #
+    # エ エ # . . . #
+    # エ エ # . . . #
+    # # # # # # # #
+  `;
+  const sealed = fromLayout(room.replace('X', '#'));
+  run(sealed, 80);
+  assert.equal(totals(sealed).aether, 64);
+  assert.ok([4, 5, 6].every((x) => [0, 1, 2, 3].every((y) => at(sealed, x, y) === null)));
+
+  const open = fromLayout(room.replace('X', '格'));
+  run(open, 80);
+  assert.ok([4, 5, 6].some((x) => [0, 1, 2, 3].some((y) => at(open, x, y)?.id === 'aether')));
+  assert.ok(totals(open).aether <= 64);
+
+  const thin = fromLayout(`
+    # . . . . . . #
+    # . . エ . . . #
+    # # # # # # # #
   `);
-  run(w, 80);
-  const t = totals(w);
-  assert.equal(t.aether, 64);
-  // 壁の中には入らない
-  assert.equal(at(w, 3, 0), null);
-  // 右の部屋へは格子（2段目）からだけ入る
-  assert.ok([4, 5].some((x) => [0, 1, 2, 3].some((y) => at(w, x, y)?.id === 'aether')));
+  run(thin, 400);
+  assert.equal(totals(thin).aether, undefined);
 });
 
 test('炉はエーテルが無いと止まり、あると氷をゆるめる', () => {
@@ -212,13 +222,13 @@ test('賢者の石の変成：満ちた水を命の水に。素の石はつな�
   assert.equal(totals(r)['!stone'], undefined);
 });
 
-test('泉は水を出し、つるは水を吸って茎を伸ばす。つながった茎は落ちない', () => {
+test('泉は口の向きへ水を出し、つるは水を吸って茎を伸ばす。つながった茎は落ちない', () => {
   const w = fromLayout(`
     # . . . . #
     # . . . . #
     # # . # # #
-    # エ *つ 水 # #
-    # # # *玉 エ #
+    # エ *つ 水 *玉< #
+    # # # # エ #
     # # # # # #
   `);
   run(w, 4 * 3);
@@ -265,10 +275,10 @@ test('角笛は口の前を、ふさがるか穴の上まですべらせる。�
 
 test('羽は上の列の物を1拍に1マスずつ昇らせ、落とさない', () => {
   const w = fromLayout(`
-    # . . #
-    # . . #
-    # . . #
-    # 茎 . #
+    # . # #
+    # . # #
+    # . # #
+    # 茎 # #
     # *羽 エ #
     # # # #
   `);
