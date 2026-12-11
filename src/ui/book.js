@@ -2,6 +2,7 @@
 import { ALCH, ITEMS, TOOLS } from '../core/data.js';
 import { agentCount, buySection, invCount, priceOf, sectionState, unlockSource } from '../core/game.js';
 import { CHAPTERS, LAST_CHAPTER_NOW, RESEARCH, sectionCost } from '../core/progress.js';
+import { CHAPTER_AIM, HINTS } from '../core/tutorial.js';
 import { el, p, slotCanvas } from './dom.js';
 import { drawMachine, drawReagent, drawTool } from './draw.js';
 import { fmtSilver } from './format.js';
@@ -71,6 +72,7 @@ export function researchBook(ui, chOpt) {
   if (LAST_CHAPTER_NOW < 6) tabs.push({ key: 0, label: `${LAST_CHAPTER_NOW + 1}章〜`, off: 'この版ではまだ遊べない' });
   out.push(tabRow(tabs, ch, (n) => researchBook(ui, n)));
   for (const c of CHAPTERS.filter((c) => c.n === ch)) {
+    out.push(p('book-aim', CHAPTER_AIM[c.n]));
     if (c.n > g.ch) {
       const next = el('div', 'res later');
       next.append(p('muted', `${c.n}章の始めに開く物：`), ...unlockChips(c.start));
@@ -83,6 +85,7 @@ export function researchBook(ui, chOpt) {
       const mark = el('span', 'res-mark', state === 'done' ? '済' : state === 'now' ? '今' : '');
       const body = el('div', 'res-body');
       body.append(el('b', '', r.name));
+      if (HINTS[r.id]) body.append(el('div', 'res-aim', HINTS[r.id].aim));
       const needs = el('div', 'res-line');
       for (const [id, n] of Object.entries(r.needs)) {
         const got = state === 'done' ? n : state === 'now' ? Math.min(n, g.world.research.got[id] ?? 0) : 0;

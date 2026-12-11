@@ -373,15 +373,50 @@ test('素の火種は茎を燃やしてエーテルになる（最初のエー�
   assert.equal(totals(w).ash, 1);
 });
 
-test('素のつるは水を吸って茎を1マス伸ばす（上の水も使える）', () => {
+test('素のつるは隣の水を 8 吸って、その場で茎になる（上の水も使える。上が詰まっていても働く）', () => {
   const w = fromLayout(`
     # 水 #
     # !つ #
     # # #
   `);
   step(w);
-  assert.equal(at(w, 1, 0).id, 'stem');
+  assert.equal(at(w, 1, 1).id, 'stem');
   assert.equal(totals(w).water, undefined);
+  const v = fromLayout(`
+    # 仕:つ #
+    水 !つ #
+    # # #
+  `);
+  step(v);
+  assert.equal(at(v, 1, 1).id, 'stem');
+});
+
+test('つながった水は水位がそろう（上に 1・下に 8・横に 7 → 8・8）', () => {
+  const w = fromLayout(`
+    # 水1 # #
+    # 水 水7 #
+    # # # #
+  `);
+  run(w, 4);
+  assert.equal(at(w, 1, 0), null);
+  assert.equal(at(w, 1, 1).amt, 8);
+  assert.equal(at(w, 2, 1).amt, 8);
+  // U字の管：左の高い水が、下を通って右へ上がる
+  const u = fromLayout(`
+    # 水 # . #
+    # 水 # . #
+    # 水 # . #
+    # 水 水 水 #
+    # # # # #
+  `);
+  run(u, 40);
+  const t = totals(u);
+  assert.equal(t.water, 48);
+  assert.equal(at(u, 1, 2).amt, 8);
+  assert.equal(at(u, 3, 2).amt, 8);
+  assert.equal(at(u, 1, 1).amt, 4);
+  assert.equal(at(u, 3, 1).amt, 4);
+  assert.equal(at(u, 1, 0), null);
 });
 
 test('仕入れ口は1拍に1つ落として銀貨を払う。足りないと止まる', () => {

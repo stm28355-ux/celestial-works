@@ -3,7 +3,7 @@
 // 1刻みの中の順
 //   1. 拍の刻みなら、錬金素材が働く：消える → 変わる → 増える → 動かす
 //   2. 落ちる（固体・粉・素の錬金素材。下の行から1マス）。角笛に射出された物は、支えがあれば横へ1マス
-//   3. 流れる（液体）
+//   3. 流れる（液体）。つながった液体は水位がそろう
 //   4. 広がる（気体は昇り、エーテルは上下左右へ）
 //   5. 拍の刻みなら、道具が出す（仕入れ口・倉庫）
 // 受け取る道具（売り口・研究机・倉庫・天窓）は、物が入ってきたときに受け取る。
@@ -785,21 +785,14 @@ function beatPhase(w, held) {
       }
     }
   }
+  // 素のつる：隣の水を 8 吸って、その場で茎になる（上が詰まっていても働く）
   for (const i of reagents) {
     const c = w.c[i];
     if (!c || c.re !== 'dryad' || changed.has(i)) continue;
-    const k = i - w.W;
-    const into = stemInto(w, k);
-    if (k < 0 || (w.f[k] && !into)) continue;
-    const up = w.c[k];
-    const free = into || stemRoom(w, k) || up?.id === 'water';
-    if (!free || waterAround(w, i, null) < FLUID_FULL) continue;
+    if (waterAround(w, i, null) < FLUID_FULL) continue;
     takeWater(w, i);
-    gone(i);
-    if (into) {
-      noteMade(w, 'stem');
-      receive(w, k, { id: 'stem' });
-    } else placeStem(w, k);
+    w.c[i] = { id: 'stem', mv: w.tick };
+    noteMade(w, 'stem');
     changed.add(i);
   }
 
@@ -1096,6 +1089,72 @@ function flowPhase(w) {
   }
 }
 
+// ---- 水位をそろえる（つながった液体） ----
+// 満杯のマスでつながった同じ液体は、上の面から、つながった所のより低い空き（同じ高さなら 2 以上少ない所）へ 1 ずつ移る。
+// （例：上に 1、下に 8、その横に 7 → 8・8 になる。液体の横の差が 1 だと levelSide では動かないため）
+function pressPhase(w) {
+  const { W } = w;
+  const n = w.c.length;
+  const comp = new Int32Array(n).fill(-1);
+  const spots = [];
+  const okSpot = (j, id) => {
+    if (!fluidOK(w, j)) return false;
+    const t = w.c[j];
+    return !t || (t.id === id && t.amt < FLUID_FULL) || (isAiry(t) && !!airyPlan(w, j));
+  };
+  for (let i = 0; i < n; i++) {
+    const c = w.c[i];
+    if (comp[i] >= 0 || !isLiquid(c) || c.amt < FLUID_FULL) continue;
+    const id = spots.length;
+    const list = [];
+    const seen = new Set();
+    comp[i] = id;
+    const queue = [i];
+    for (let q = 0; q < queue.length; q++) {
+      for (const m of around(w, queue[q])) {
+        if (m < 0 || comp[m] >= 0) continue;
+        const t = w.c[m];
+        if (t && t.id === c.id && t.amt >= FLUID_FULL && fluidOK(w, m)) {
+          comp[m] = id;
+          queue.push(m);
+        } else if (!seen.has(m) && okSpot(m, c.id)) {
+          seen.add(m);
+          list.push(m);
+        }
+      }
+    }
+    // 低い（行が大きい）順
+    list.sort((a, b) => Math.floor(b / W) - Math.floor(a / W) || a - b);
+    spots.push(list);
+  }
+  if (!spots.length) return;
+  for (let i = 0; i < n; i++) {
+    const c = w.c[i];
+    if (!isLiquid(c) || c.mv === w.tick) continue;
+    const b = i + W;
+    if (b >= n || comp[b] < 0 || w.c[b].id !== c.id) continue;
+    const u = i - W;
+    if (u >= 0 && w.c[u] && w.c[u].id === c.id) continue; // 面（上が同じ液体でない）だけ
+    const row = Math.floor(i / W);
+    // より低い所か、同じ高さで 2 以上少ない所（つながった両側の水面がそろう）
+    const lower = (m) => {
+      const r = Math.floor(m / W);
+      if (r > row) return true;
+      if (r < row) return false;
+      const t = w.c[m];
+      return (t && t.id === c.id ? t.amt : 0) <= c.amt - 2;
+    };
+    const j = spots[comp[b]].find((m) => m !== i && lower(m) && okSpot(m, c.id));
+    if (j === undefined) continue;
+    const t = w.c[j];
+    if (t && isAiry(t) && !pushAiry(w, j)) continue;
+    if (w.c[j] && w.c[j].id === c.id) w.c[j].amt += 1;
+    else w.c[j] = { id: c.id, amt: 1, mv: w.tick };
+    c.amt -= 1;
+    if (c.amt === 0) w.c[i] = null;
+  }
+}
+
 // ---- 広がる（気体・エーテル） ----
 function gasPhase(w) {
   const { W, H } = w;
@@ -1242,6 +1301,7 @@ export function step(w) {
   fallPhase(w, held);
   slidePhase(w, held);
   flowPhase(w);
+  pressPhase(w);
   gasPhase(w);
   if (beat) toolPhase(w);
   w.tick += 1;

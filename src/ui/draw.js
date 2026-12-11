@@ -7,6 +7,20 @@ const phaseOf = (c) => (c && !c.re ? ITEMS[c.id].phase : null);
 const solidLike = (c) => !!c && (!!c.re || phaseOf(c) === 'solid' || phaseOf(c) === 'powder');
 
 // ---- 道具の絵 ----
+// 受け取る道具の入口の印：上の真ん中に小さな下向きの三角（上から入ってきた物を受け取る）
+function entryMark(ctx, s) {
+  ctx.fillStyle = '#ffe08a';
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = Math.max(1, s * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(s * 0.36, s * 0.0);
+  ctx.lineTo(s * 0.64, s * 0.0);
+  ctx.lineTo(s * 0.5, s * 0.15);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fill();
+}
+
 export function drawTool(ctx, f, x, y, s, opt = {}) {
   ctx.save();
   ctx.translate(x, y);
@@ -133,6 +147,7 @@ export function drawTool(ctx, f, x, y, s, opt = {}) {
     ctx.fillStyle = '#fff';
     star(ctx, s * 0.5, s * 0.5, s * 0.16);
   }
+  if (k === 'desk' || k === 'sell' || k === 'store') entryMark(ctx, s);
   ctx.restore();
 }
 

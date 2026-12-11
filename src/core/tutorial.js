@@ -1,0 +1,147 @@
+// 「今やること」と見本（③の感想：何をさせたいのか分からない）。
+// 研究ごとに、ねらい（1行）と、仕掛けの決まり（2〜5行）。
+// 見本はお手本のボット（guides.js）と同じ形を盤に重ねる。ボットで動くと確かめた形なので、写せば必ず動く。
+// 付与のつるまで（1章と、2章の初めの2つ）は見本を最初から出す。その後は「答えの例を見る」で出す。
+
+import { ALCH } from './data.js';
+import { handOf, parseRows } from './bot.js';
+import { GUIDES } from './guides.js';
+import { cellToken, idx } from './world.js';
+
+export const CHAPTER_AIM = {
+  1: '素の錬金素材を手で落として、何が起きるかを覚える章。自動で回るのは2章から',
+  2: '付与して置いた錬金素材は、エーテルで働き続ける。手を離しても回る工房を作る章',
+  3: '物を横と上へ運んで、工房を広く使う章',
+};
+
+// tut：見本を最初から出す
+export const HINTS = {
+  water: {
+    tut: true,
+    aim: '水玉を研究机に落として、水を届ける',
+    how: ['水玉は止まると、はじけて水になる', '研究机は、上から入ってきた物を受け取る。横に置いただけでは入らない', '壁で縦の穴を作ると、落とした物がそれない'],
+  },
+  stem: {
+    tut: true,
+    aim: '水の中につるを落として、茎を作る',
+    how: ['先に水玉を落として、穴の底に水をためる', 'つるは水に沈み、隣の水を 8 吸うと、その場で茎になる', '茎は下の研究机に入る'],
+  },
+  fiber: {
+    tut: true,
+    aim: '茎を石刃で切って、繊維にする',
+    how: ['左の穴に水玉、つるの順に落として、茎を作る', '右の穴に石刃を落とす。石刃は隣の物を1回切る', '切った繊維が研究机に入る'],
+  },
+  ice: {
+    tut: true,
+    aim: '水を鱗で冷やして、氷にする',
+    how: ['水玉を落として、水をためる', '鱗は隣を1段固める。満杯 8 の水は氷になる'],
+  },
+  ash: {
+    tut: true,
+    aim: '茎を火種で燃やして、灰にする',
+    how: ['水玉、つるの順に落として茎を作ってから、火種を落とす', '火種は水に触れると、水と一緒に消える', '燃えると灰と紫のもやが出る。もやはエーテル。灰は粉なので、斜めに崩れる'],
+  },
+  furnace: {
+    tut: true,
+    aim: '付与した火種で、茎を燃やし続ける',
+    how: ['E で「付与して置く」にして、火種を置く。付与剤を1つ使う', '付与した物は消えずに、拍ごとに働き続ける', 'つる、水玉の順に落とすと、炉の隣で茎になって燃える'],
+  },
+  vine: {
+    tut: true,
+    aim: '付与したつるで、茎を作り続ける',
+    how: [
+      '付与した物は、隣のエーテルを使って働く',
+      'エーテルは、壁で囲った空きマスを伝って届く',
+      '左の畑：茎を石刃が切り、繊維が炉に落ちて燃え、エーテルが出続ける',
+      '右のつるは、真上の研究机へ茎を伸ばす',
+      '最初の茎だけは手で：つる、水玉の順に落とす',
+    ],
+  },
+  farm: { aim: '茎を切って、繊維を作り続ける', how: ['右のつるにも石刃を付けて、切った繊維を研究机へ落とす', '付与した石刃は、切った物を反対の横へはじく'] },
+  agent: {
+    aim: 'エーテル液を作る',
+    how: ['小部屋：4方を壁や付与した物で囲った、1マスの空き', '炉の隣の小部屋にエーテルが 6 以上たまると、隣の鱗が液にする', '液は下の研究机へ落ちる。倉庫にためると付与剤になる。8 で1つ'],
+  },
+  loop: { aim: '繊維と氷を、両方作り続ける', how: ['水玉の口の水を、上の鱗が氷にする', '氷の所は、畑が回ってエーテルが出てから置く'] },
+  sand: { aim: '星砂を落として、砂を作る', how: ['星砂は止まると、砂にばらける'] },
+  glass: { aim: '砂を溶かして、ガラスにする', how: ['仕入れ口が星砂を炉の上へ落とす。砂は溶けたガラスになる', '格子は液体を通し、固体は止める', '鱗が冷やしてガラスにする'] },
+  pane: { aim: 'ガラスを切って、ガラス板にする', how: ['研究机の上で鱗がガラスを固め、隣の石刃が板に切る'] },
+  carry: { aim: '氷を上へ運んで、研究机に届ける', how: ['羽は、上の列の物を昇らせる', '角笛は、口の前の物を横へ射出する'] },
+  works: { aim: 'ガラス板と繊維を、両方作る', how: ['2つの工房を並べる。燃料の畑も2つ'] },
+};
+
+// 置く順：壁 → 道具 → 付与した錬金素材
+function rank(tok) {
+  if (tok === '#') return 0;
+  if (tok.startsWith('*') || tok.startsWith('@')) return 2;
+  return 1;
+}
+
+// 見本の形：{ at, cells: [{ x, y, tok }], drops: [{ x, y, m, t }], boot }。drops は落とす順
+export function ghostOf(id) {
+  const gd = GUIDES[id];
+  if (!gd) return null;
+  const [ax, ay] = gd.at;
+  const cells = [];
+  parseRows(gd.layout).forEach((row, dy) => row.forEach((tok, dx) => cells.push({ x: ax + dx, y: ay + dy, tok })));
+  // 最初に手で落とす物（段に分けたお手本は、最初の段の落とす物）
+  const src = gd.stages ? gd.stages[0].drops : gd.drops;
+  const drops = [];
+  for (const d of src ?? []) for (const [m, t] of d.seq) drops.push({ x: ax + d.x, y: ay + d.y, m, t: t + (d.start ?? 0) });
+  drops.sort((a, b) => a.t - b.t);
+  // boot：最初だけ手で落とす回数（燃料の畑を動かす）。0 なら研究が済むまで落とし続ける
+  const boot = gd.stages ? Math.max(...(src ?? []).map((d) => d.times)) : 0;
+  return { at: [ax, ay], cells, drops, boot };
+}
+
+// 見本と今の盤を比べる。
+// cells の state：ok 合っている / todo まだ置いていない / wrong 違う物がある / clear 空けるマスに物がある
+// groups：置く物ごとの残り（置く順）
+export function ghostCheck(g, id) {
+  const gh = ghostOf(id);
+  if (!gh) return null;
+  const w = g.world;
+  const cells = [];
+  const groups = new Map();
+  let clear = 0;
+  for (const c of gh.cells) {
+    if (c.x < 0 || c.y < 0 || c.x >= w.W || c.y >= w.H) continue;
+    const f = w.f[idx(w, c.x, c.y)];
+    const cur = f && !f.rock ? cellToken(f, null) : null;
+    if (c.tok === '.') {
+      if (cur) {
+        cells.push({ ...c, state: 'clear' });
+        clear += 1;
+      }
+      continue;
+    }
+    const st = cur === c.tok ? 'ok' : cur ? 'wrong' : 'todo';
+    cells.push({ ...c, state: st });
+    if (!groups.has(c.tok)) groups.set(c.tok, { tok: c.tok, hand: handOf(c.tok), total: 0, left: 0 });
+    const gr = groups.get(c.tok);
+    gr.total += 1;
+    if (st !== 'ok') gr.left += 1;
+    if (st === 'wrong') clear += 1;
+  }
+  const list = [...groups.values()].sort((a, b) => rank(a.tok) - rank(b.tok));
+  const built = list.every((gr) => gr.left === 0) && clear === 0;
+  // 付与して置く物の数（見本の分だけ。もう置いた物は数えない）
+  const agentsNeeded = list.filter((gr) => gr.hand?.mode === 'aether').reduce((s, gr) => s + gr.left, 0);
+  return { ...gh, cells, groups: list, clear, built, agentsNeeded };
+}
+
+// 落とす順の名前（「水玉 → つる」）
+export function dropOrder(drops) {
+  const out = [];
+  for (const d of drops) if (!out.length || out[out.length - 1] !== d.m) out.push(d.m);
+  // 同じ並びのくり返しは1回分だけ
+  for (let n = 1; n <= out.length / 2; n++) {
+    if (out.length % n) continue;
+    if (out.every((m, k) => m === out[k % n])) return out.slice(0, n);
+  }
+  return out;
+}
+
+export function reagentName(m) {
+  return ALCH[m].short;
+}

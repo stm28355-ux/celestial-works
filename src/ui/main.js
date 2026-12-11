@@ -25,9 +25,10 @@ import { createWorld, fromLayout, idx, makeTool } from '../core/world.js';
 import { VERSION } from '../version.js';
 import { journalWindow, needChip, recordsWindow, researchBook, sectionWindow, shopWindow } from './book.js';
 import { el, slotCanvas } from './dom.js';
+import { drawGhost, ghostHover, goalTick, initGoal, noteDrop } from './goal.js';
 import { drawBoard, drawMachine, drawReagent, drawTool, rockArt as drawRock, stateBadge, toolState } from './draw.js';
 import { fmtAether, fmtAmount, fmtDelta, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
-import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
+import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, PHASE_NOTE, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
 import { PALETTE, drawIcon, drawMark } from './icons.js';
 import { drawItem } from './items.js';
 import { loadSettings, saveSettings } from './settings.js';
@@ -227,6 +228,7 @@ function place(x, y) {
   if (!TRIAL) {
     const r = placeAt(state.g, x, y, gameHand(h));
     if (r.ok && r.coins) addFloat(i, fmtDelta(-r.coins), '#ff9a9a'); // その場で買った
+    if (r.ok && h.kind === 'alch' && state.alchMode === 'raw') noteDrop(h.id);
     if (r.ok && (h.kind === 'alch' ? state.alchMode === 'aether' : h.id !== 'wall')) state.slotsDirty = true; // 手持ちの数が変わった
     return;
   }
@@ -533,6 +535,7 @@ function frame(t) {
     renderSlots();
   }
   if (!TRIAL) {
+    goalTick(t);
     if (t - state.lastSave > SAVE_EVERY_MS) saveNow();
     if (state.pendingJournal && $('#modal').hidden && t - (state.researchAt ?? 0) > 1600) {
       const n = state.pendingJournal;
@@ -553,7 +556,10 @@ function render(time) {
     time,
   });
   const cs = state.cs;
-  if (!TRIAL) drawSections(sw, sh);
+  if (!TRIAL) {
+    drawSections(sw, sh);
+    drawGhost(ctx, view, time);
+  }
   // マウスの下と、置く物の影
   if (state.hover) {
     const { x, y } = state.hover;
@@ -729,6 +735,8 @@ function updateSide(force) {
   if (!h) {
     box.append(p('muted', 'マウスを盤に合わせると、そのマスの中身が出る'));
   } else {
+    const gh = TRIAL ? null : ghostHover(h.x, h.y);
+    if (gh) box.append(p('ghost-note', gh));
     if (f) box.append(fixtureCard(f, near));
     if (c) box.append(contentCard(c));
     if (!f && !c) box.append(p('muted', '空き'));
@@ -737,6 +745,25 @@ function updateSide(force) {
   hb.replaceChildren();
   if (!state.hand) hb.append(p('muted', '下の手持ちから選ぶと、ここに説明が出る'));
   else hb.append(handCard(state.hand));
+}
+
+// 隣の水の量（つるが使う。8 で茎1つ）
+function waterNear(h) {
+  const w = state.world;
+  let n = 0;
+  for (const [dx, dy] of [
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+  ]) {
+    const x = h.x + dx;
+    const y = h.y + dy;
+    if (x < 0 || y < 0 || x >= w.W || y >= w.H) continue;
+    const c = w.c[idx(w, x, y)];
+    if (c?.id === 'water') n += c.amt;
+  }
+  return n;
 }
 
 // 隣のエーテル（1 単位で）。源の隣なら source: true
@@ -844,6 +871,7 @@ function fixtureCard(f, near) {
     const a = ALCH[f.m];
     const lines = [`付与：${ALCH_TEXT[f.m].on}`, needLine(f, near)];
     if (f.m === 'salamander' && f.buf) lines.push(`たまったエーテル ${fmtAether(f.buf / AE)}`);
+    if (f.m === 'dryad') lines.push(`隣の水 ${waterNear(state.hover)}/${FLUID_FULL}。8 あると茎が伸びる`);
     if (ALCH[f.m].dir || ALCH[f.m].fixDir) lines.push('手が空のとき R で向きを変える');
     return card((g, s) => drawMachine(g, f, 0, 0, s, 0), a.name, lines, [attrChip(a.attr), stateChip(f.st ?? 'idle')]);
   }
@@ -862,13 +890,16 @@ function fixtureCard(f, near) {
 function contentCard(c) {
   if (c.re) {
     const a = ALCH[c.re];
-    return card((g, s) => drawReagent(g, c.re, 0, 0, s, c.dir), `素の${a.short}`, [`素：${ALCH_TEXT[c.re].raw}`], [attrChip(a.attr)]);
+    const lines = [`素：${ALCH_TEXT[c.re].raw}`];
+    if (c.re === 'dryad') lines.push(`隣の水 ${waterNear(state.hover)}/${FLUID_FULL}`);
+    return card((g, s) => drawReagent(g, c.re, 0, 0, s, c.dir), `素の${a.short}`, lines, [attrChip(a.attr)]);
   }
   const d = ITEMS[c.id];
   const lines = [];
   if (c.id === 'aether') lines.push(`濃さ ${fmtAether(c.amt / AE)}/8`);
   else if (c.amt !== undefined) lines.push(`量 ${fmtAmount(c.amt)}`);
   lines.push(ITEM_TEXT[c.id]);
+  if (PHASE_NOTE[d.phase]) lines.push(`${PHASE_NAME[d.phase]}：${PHASE_NOTE[d.phase]}`);
   if (d.price) lines.push(`売ると ${fmtSilver(d.price)}`);
   const ph = document.createElement('span');
   ph.className = 'chip';
@@ -1400,6 +1431,26 @@ function renderModes() {
     if (b.dataset.mode === 'aether') b.classList.toggle('locked', !state.g?.flags.enchant);
   }
 }
+// 「今やること」の行から、手に持つ（付与か素かも合わせる）
+function selectFromGoal(hand) {
+  initAudio();
+  if (hand.kind === 'alch') {
+    const mode = hand.mode === 'aether' ? 'aether' : 'raw';
+    if (mode === 'aether' && !state.g.flags.enchant) {
+      sfx.deny();
+      toast('付与は 2章から', 'ng');
+      return;
+    }
+    state.alchMode = mode;
+  }
+  if (hand.feedM) state.feedM = hand.feedM;
+  state.tab = hand.kind;
+  state.hand = { kind: hand.kind, id: hand.id, dir: hand.dir ?? 1 };
+  sfx.place();
+  renderSlots();
+  updateSide(true);
+}
+
 function toggleAlchMode(mode) {
   const next = mode ?? (state.alchMode === 'raw' ? 'aether' : 'raw');
   if (next === 'aether' && !state.g.flags.enchant) {
@@ -1433,6 +1484,18 @@ function setupMode() {
     }
   });
   for (const b of document.querySelectorAll('#modes button')) b.addEventListener('click', () => toggleAlchMode(b.dataset.mode));
+  initGoal({
+    get g() {
+      return state.g;
+    },
+    select: selectFromGoal,
+    changed() {
+      state.slotsDirty = true;
+      updateSide(true);
+    },
+    toast: (t, kind) => toast(t, kind),
+    sfx,
+  });
   $('#agent-icon').replaceWith(Object.assign(slotCanvas(20, (g, s) => drawItem(g, 'aliquid', 0, 0, s)), { id: 'agent-icon' }));
   window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', () => document.hidden && saveNow());

@@ -6,7 +6,7 @@ import { cellToken, parseCell } from './world.js';
 import { GUIDES } from './guides.js';
 
 // 配置の文字列の1マスを、手に持つ物に直す
-function handOf(tok) {
+export function handOf(tok) {
   const { f, c } = parseCell(tok);
   if (f?.t === 'wall') return { kind: 'tool', id: 'wall' };
   if (f?.t === 'tool') return { kind: 'tool', id: f.k, dir: f.dir, feedM: f.m };

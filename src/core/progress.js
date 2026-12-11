@@ -44,13 +44,20 @@ export const CHAPTERS = [
     n: 1,
     name: '素の錬金',
     start: { alch: ['undine'], tool: ['wall', 'desk', 'feeder'] },
-    journal: ['郊外の古い工房を借りた。百年前の錬金素材は、いまは店で安く買える。', 'まずは水玉を落としてみる。止まるとはじけて水になるはずだ。', '研究机を床に置き、作った物を入れると研究が進む。'],
+    journal: [
+      '郊外の古い工房を借りた。百年前の錬金素材は、いまは店で安く買える。',
+      'まずは素の錬金素材を手で落として、何が起きるかを確かめる。作った物を研究机に入れると研究が進む。',
+      '右の「今やること」に見本の形がある。点線のマスに置き、↓ の所に落とせばよい。',
+    ],
   },
   {
     n: 2,
     name: 'エーテル付与',
     start: { tool: ['store'], flags: ['enchant'] },
-    journal: ['燃やした茎から、紫のもやが立った。これがエーテルらしい。', '付与剤を付けて置いた錬金素材は、もやを吸って働き続ける。'],
+    journal: [
+      '燃やした茎から、紫のもやが立った。これがエーテルらしい。',
+      '付与剤を付けて置いた錬金素材は、もやを吸って働き続ける。ここからは、手を離しても回る工房を作る。',
+    ],
   },
   {
     n: 3,
@@ -69,7 +76,7 @@ export const RESEARCH = [
   { id: 'ice', ch: 1, name: '氷を作る', needs: { ice: 2 }, unlock: { alch: ['salamander'] }, reward: { coins: 40 } },
   { id: 'ash', ch: 1, name: '燃やしてみる', needs: { ash: 2 }, unlock: {}, reward: { coins: 60, agent: 4 } },
   // 2章 エーテル付与
-  { id: 'furnace', ch: 2, name: '付与の火種', needs: { ash: 8 }, unlock: { tool: ['grate'] }, reward: { coins: 60, agent: 2 } },
+  { id: 'furnace', ch: 2, name: '付与の火種', needs: { ash: 8 }, unlock: { tool: ['grate'] }, reward: { coins: 60, agent: 3 } },
   { id: 'vine', ch: 2, name: '付与のつる', needs: { stem: 120 }, unlock: {}, reward: { coins: 80, agent: 2 } },
   { id: 'farm', ch: 2, name: '繊維畑', needs: { fiber: 140 }, unlock: {}, reward: { coins: 100, agent: 2 } },
   { id: 'agent', ch: 2, name: '付与剤を作る', needs: { aliquid: 10 }, unlock: {}, reward: { coins: 120 } },
