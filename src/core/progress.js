@@ -74,6 +74,15 @@ export const CHAPTERS = [
       '上の階も借りられることになった。広げるには銀と、作った布や板が要る。',
     ],
   },
+  {
+    n: 5,
+    name: '金と刻印',
+    start: { alch: ['lead', 'stone'] },
+    journal: [
+      '鉛と賢者の石が届いた。素の石を鉛の山に落とすと、つながった鉛が一気に金になる。付与した石は、隣の物を1拍に1つずつ金の姿に変えるらしい。',
+      '金を薄く切れば金箔になる。金箔で錬金素材に刻印を付ければ、決めた属性の物にだけ働くようになる。',
+    ],
+  },
 ];
 
 // 研究。needs：研究机に届ける物と数（液体は 8 で1つ）。unlock：開く物。reward：褒美の銀と付与剤と素材（mats は手元に入る）
@@ -105,6 +114,14 @@ export const RESEARCH = [
   { id: 'vial', ch: 4, name: '星の瓶', needs: { vial: 12 }, unlock: {}, reward: { coins: 180, agent: 2 } },
   { id: 'lens', ch: 4, name: '星のレンズ', needs: { lens: 12 }, unlock: {}, reward: { coins: 200, agent: 2 } },
   { id: 'works4', ch: 4, name: '合わせる工房', needs: { lens: 30, cloth: 40 }, unlock: {}, reward: { coins: 300 } },
+  // 5章 金と刻印
+  { id: 'gold', ch: 5, name: '金', needs: { gold: 16 }, unlock: {}, reward: { coins: 200, agent: 2 } },
+  { id: 'gdust', ch: 5, name: '金粉', needs: { gdust: 20 }, unlock: {}, reward: { coins: 200, agent: 2 } },
+  { id: 'leaf', ch: 5, name: '金箔', needs: { leaf: 20 }, unlock: { flags: ['rune'] }, reward: { coins: 220, agent: 2, mats: { leaf: 6 } } },
+  { id: 'thread', ch: 5, name: '金糸', needs: { thread: 20 }, unlock: {}, reward: { coins: 240, agent: 2 } },
+  { id: 'elixir', ch: 5, name: '命の水', needs: { elixir: 12 }, unlock: {}, reward: { coins: 240, agent: 2 } },
+  { id: 'brocade', ch: 5, name: '錦', needs: { brocade: 12 }, unlock: {}, reward: { coins: 280, agent: 2 } },
+  { id: 'works5', ch: 5, name: '金の工房', needs: { brocade: 20, elixir: 20 }, unlock: {}, reward: { coins: 400 } },
 ];
 
-export const LAST_CHAPTER_NOW = 4; // 工程5 の途中。5章からは 5c 以降で足す
+export const LAST_CHAPTER_NOW = 5; // 工程5 の途中。6章は 5d で足す

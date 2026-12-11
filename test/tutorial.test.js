@@ -68,8 +68,8 @@ test('図面にする：人の順（畑と見本を組んで落とし、図面�
   assert.equal(ghostCheck(g, 'bp').built, true);
 });
 
-test('人の順：段のあるお手本（2〜4章）は、形を全部置いて落とし、止まったらもう一度落とせば済む', () => {
-  for (const ch of [2, 3, 4]) {
+test('人の順：段のあるお手本（2〜5章）は、形を全部置いて落とし、止まったらもう一度落とせば済む', () => {
+  for (const ch of [2, 3, 4, 5]) {
     const g = createGame({ testCh: ch });
     while (currentResearch(g)?.ch === ch) {
       const id = currentResearch(g).id;

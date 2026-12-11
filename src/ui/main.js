@@ -8,6 +8,7 @@ import {
   gameStep,
   invCount,
   loadGame,
+  matCount,
   placeAt,
   placeCheck,
   removeAt,
@@ -72,6 +73,7 @@ const WHY = {
   locked: 'まだ開いていない',
   paper: '紙が足りない',
   leaf: '金箔が足りない',
+  rune: '刻印は 5章の金箔の研究から',
 };
 
 // 手持ちの並び：試し場は何でも、本編は開いた物だけ
@@ -109,7 +111,8 @@ const state = {
   pan: null,
   keys: new Set(),
   g: null, // 本編の進み（試し場では null）
-  alchMode: 'raw', // 本編で錬金素材を「素で落とす」か「付与して置く」か
+  alchMode: 'raw', // 本編で錬金素材を「素で落とす」「付与して置く」「刻印して置く」のどれか
+  rune: 'gold', // 刻印の属性
   toasts: [],
   lastSave: 0,
 };
@@ -208,7 +211,7 @@ const hasDir = (hand) => !!hand && ((hand.kind === 'alch' && (ALCH[hand.id].dir 
 
 // 本編で game.js に渡す手の物
 function gameHand(hand) {
-  return { kind: hand.kind, id: hand.id, dir: hand.dir, mode: hand.kind === 'alch' ? state.alchMode : undefined, feedM: state.feedM, out: hand.out };
+  return { kind: hand.kind, id: hand.id, dir: hand.dir, mode: hand.kind === 'alch' ? state.alchMode : undefined, rune: state.rune, feedM: state.feedM, out: hand.out };
 }
 
 function canPlace(x, y, hand = state.hand) {
@@ -235,7 +238,7 @@ function place(x, y) {
     const r = placeAt(state.g, x, y, gameHand(h));
     if (r.ok && r.coins) addFloat(i, fmtDelta(-r.coins), '#ff9a9a'); // その場で買った
     if (r.ok && h.kind === 'alch' && state.alchMode === 'raw') noteDrop(h.id);
-    if (r.ok && (h.kind === 'alch' ? state.alchMode === 'aether' : h.kind === 'bp' || h.id !== 'wall')) state.slotsDirty = true; // 手持ちの数が変わった
+    if (r.ok && (h.kind === 'alch' ? state.alchMode !== 'raw' : h.kind === 'bp' || h.id !== 'wall')) state.slotsDirty = true; // 手持ちの数が変わった
     return;
   }
   if (h.kind === 'item') {
@@ -679,7 +682,7 @@ function render(time) {
 // 手持ちの物の絵（盤の影・札・右の欄で同じ絵）
 function drawHandArt(c, hand, x, y, s, mode = state.alchMode) {
   if (hand.kind === 'alch' && !TRIAL && mode === 'raw') drawReagent(c, hand.id, x, y, s, hand.dir);
-  else if (hand.kind === 'alch') drawMachine(c, { m: hand.id, dir: hand.dir, st: 'idle', mode: 'aether' }, x, y, s, 0);
+  else if (hand.kind === 'alch') drawMachine(c, { m: hand.id, dir: hand.dir, st: 'idle', mode: mode === 'rune' && !TRIAL ? 'rune' : 'aether', rune: state.rune }, x, y, s, 0);
   else if (hand.kind === 'tool') drawTool(c, hand.id === 'feeder' ? { k: 'feeder', m: state.feedM, dir: hand.dir } : { k: hand.id, dir: hand.dir }, x, y, s);
   else if (hand.kind === 'bp') drawBlueprint(c, state.g?.bps[hand.id], x, y, s);
   else if (hand.kind === 'item') {
@@ -1036,17 +1039,21 @@ function handCard(h) {
   let title = nameOf(h.kind, h.id);
   const chips = [];
   if (h.kind === 'alch' && !TRIAL) {
-    title = state.alchMode === 'raw' ? `素の${ALCH[h.id].short}` : ALCH[h.id].name;
+    const rune = state.alchMode === 'rune';
+    title = state.alchMode === 'raw' ? `素の${ALCH[h.id].short}` : rune ? `${ATTRS[state.rune].name}の刻印の${ALCH[h.id].short}` : ALCH[h.id].name;
     if (state.alchMode === 'raw') {
       lines.push(`素で落とす：${ALCH_TEXT[h.id].raw}`);
       lines.push(`落とすたびに ${fmtSilver(ALCH[h.id].price)}`);
     } else {
+      if (rune) lines.push(`刻印して置く：${ATTRS[state.rune].name}の物にだけ働く`);
       lines.push(`付与して置く：${ALCH_TEXT[h.id].on}`);
       const have = invCount(state.g, 'alch', h.id);
       lines.push(have ? `手持ち ${have}` : `手持ちが無いので、置くと ${fmtSilver(ALCH[h.id].price)}で買う`);
-      lines.push(`置くと付与剤を1つ使う（いま ${agentCount(state.g)}）。外すと戻る`);
+      if (rune) lines.push(`置くと付与剤1つと金箔1つを使う（いま ${agentCount(state.g)} と ${matCount(state.g, 'leaf')}）。外すと戻る`);
+      else lines.push(`置くと付与剤を1つ使う（いま ${agentCount(state.g)}）。外すと戻る`);
     }
-    lines.push('E で「素で落とす」と「付与して置く」を切り替える');
+    lines.push(state.g.flags.rune ? 'E で置き方を切り替える：素で落とす・付与して置く・刻印して置く' : 'E で「素で落とす」と「付与して置く」を切り替える');
+    if (rune) chips.push(attrChip(state.rune));
     if (h.id === 'slime') lines.push(recipeBox());
     chips.push(attrChip(ALCH[h.id].attr));
   } else if (h.kind === 'alch') {
@@ -1444,6 +1451,7 @@ function onResearch(id) {
   for (const m of r.unlock.alch ?? []) chips.push(el('b', '', `開いた：${ALCH[m].short}`));
   for (const k of r.unlock.tool ?? []) chips.push(el('b', '', `開いた：${TOOLS[k].name}`));
   if ((r.unlock.flags ?? []).includes('blueprint')) chips.push(el('b', '', '開いた：図面の机'));
+  if ((r.unlock.flags ?? []).includes('rune')) chips.push(el('b', '', '開いた：刻印して置く'));
   for (const [id, n] of Object.entries(r.reward.mats ?? {})) chips.push(el('b', '', `${ITEMS[id].name} ＋${n}`));
   toast(`研究「${r.name}」済`, 'big', chips);
   renderSlots();
@@ -1573,6 +1581,7 @@ function slotTag(kind, id) {
   if (kind === 'alch') {
     if (state.alchMode === 'raw') return { cls: 'price', text: `${ALCH[id].price}銀` };
     if (!g.flags.enchant) return { cls: 'lock', text: '2章' };
+    if (state.alchMode === 'rune' && !g.flags.rune) return { cls: 'lock', text: '5章' };
     const have = invCount(g, 'alch', id);
     return have ? { cls: 'have', text: `×${have}` } : { cls: 'price', text: `${ALCH[id].price}銀` };
   }
@@ -1591,19 +1600,56 @@ function renderModes() {
   for (const b of box.querySelectorAll('button')) {
     b.classList.toggle('on', b.dataset.mode === state.alchMode);
     if (b.dataset.mode === 'aether') b.classList.toggle('locked', !state.g?.flags.enchant);
+    if (b.dataset.mode === 'rune') {
+      b.classList.toggle('locked', !state.g?.flags.rune);
+      b.hidden = !state.g?.flags.rune; // 開くまでは出さない（ボタンが多すぎない）
+    }
   }
+  // 刻印の属性：色と印の札
+  const runes = $('#runes');
+  runes.hidden = box.hidden || state.alchMode !== 'rune';
+  if (!runes.hidden && runes.childElementCount !== Object.keys(ATTRS).length) {
+    for (const a of Object.keys(ATTRS)) {
+      const b = document.createElement('button');
+      b.dataset.rune = a;
+      b.style.setProperty('--c', ATTRS[a].color);
+      b.title = `${ATTRS[a].name}の物にだけ働く`;
+      b.append(
+        slotCanvas(16, (g, sz) => {
+          g.fillStyle = ATTRS[a].color;
+          g.strokeStyle = ATTRS[a].color;
+          drawMark(g, a, sz / 2, sz / 2, sz * 0.42);
+        }),
+      );
+      b.append(document.createTextNode(ATTRS[a].name));
+      b.addEventListener('click', () => {
+        state.rune = a;
+        sfx.place();
+        renderSlots();
+        updateSide(true);
+      });
+      runes.append(b);
+    }
+  }
+  for (const b of runes.querySelectorAll('button')) b.classList.toggle('on', b.dataset.rune === state.rune);
 }
 // 「今やること」の行から、手に持つ（付与か素かも合わせる）
 function selectFromGoal(hand) {
   initAudio();
   if (hand.kind === 'alch') {
-    const mode = hand.mode === 'aether' ? 'aether' : 'raw';
-    if (mode === 'aether' && !state.g.flags.enchant) {
+    const mode = hand.mode === 'aether' || hand.mode === 'rune' ? hand.mode : 'raw';
+    if (mode !== 'raw' && !state.g.flags.enchant) {
       sfx.deny();
       toast('付与は 2章から', 'ng');
       return;
     }
+    if (mode === 'rune' && !state.g.flags.rune) {
+      sfx.deny();
+      toast(WHY.rune, 'ng');
+      return;
+    }
     state.alchMode = mode;
+    if (mode === 'rune' && hand.rune) state.rune = hand.rune;
   }
   if (hand.feedM) state.feedM = hand.feedM;
   state.tab = hand.kind;
@@ -1614,10 +1660,16 @@ function selectFromGoal(hand) {
 }
 
 function toggleAlchMode(mode) {
-  const next = mode ?? (state.alchMode === 'raw' ? 'aether' : 'raw');
-  if (next === 'aether' && !state.g.flags.enchant) {
+  const order = state.g.flags.rune ? ['raw', 'aether', 'rune'] : ['raw', 'aether'];
+  const next = mode ?? order[(order.indexOf(state.alchMode) + 1) % order.length];
+  if (next !== 'raw' && !state.g.flags.enchant) {
     sfx.deny();
     toast('付与は 2章から', 'ng');
+    return;
+  }
+  if (next === 'rune' && !state.g.flags.rune) {
+    sfx.deny();
+    toast(WHY.rune, 'ng');
     return;
   }
   state.alchMode = next;
@@ -1714,6 +1766,8 @@ function buildTop() {
     },
     // 紫に光る札（据え付け）
     aether: (g, s) => drawMachine(g, { m: 'undine', dir: 1, st: 'work', mode: 'aether' }, 0, 0, s, 1),
+    // 金の刻印の札
+    rune: (g, s) => drawMachine(g, { m: 'slime', dir: 1, st: 'work', mode: 'rune', rune: 'gold' }, 0, 0, s, 1),
   };
   for (const b of document.querySelectorAll('#modes button')) b.prepend(slotCanvas(24, modeArt[b.dataset.mode]));
   $('#silver-icon').replaceWith(

@@ -196,9 +196,16 @@ export function drawMachine(ctx, f, x, y, s, glow = 0) {
   ctx.fill();
   ctx.shadowBlur = 0;
   ctx.lineWidth = Math.max(1.5, s * 0.08);
-  ctx.strokeStyle = f.st === 'starve' ? '#5b5866' : `rgba(180,140,255,${0.7 + glow * 0.3})`;
+  const rune = f.mode === 'rune' && f.rune ? ATTRS[f.rune] : null;
+  ctx.strokeStyle = f.st === 'starve' ? '#5b5866' : rune ? rune.color : `rgba(180,140,255,${0.7 + glow * 0.3})`;
   roundRect(ctx, x + s * 0.06, y + s * 0.06, s * 0.88, s * 0.88, s * 0.16);
   ctx.stroke();
+  if (rune && f.st !== 'starve') {
+    // 刻印は二重の枠（属性の色）
+    ctx.lineWidth = Math.max(1, s * 0.04);
+    roundRect(ctx, x + s * 0.13, y + s * 0.13, s * 0.74, s * 0.74, s * 0.12);
+    ctx.stroke();
+  }
   ctx.restore();
   ctx.save();
   if (f.st === 'starve') ctx.globalAlpha = 0.5;
@@ -206,9 +213,13 @@ export function drawMachine(ctx, f, x, y, s, glow = 0) {
   ctx.restore();
   // 刻印の印
   if (f.mode === 'rune' && f.rune) {
+    ctx.fillStyle = 'rgba(20,14,30,0.85)';
+    ctx.beginPath();
+    ctx.arc(x + s * 0.78, y + s * 0.22, s * 0.2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = ATTRS[f.rune].color;
     ctx.strokeStyle = ATTRS[f.rune].color;
-    drawMark(ctx, f.rune, x + s * 0.8, y + s * 0.2, s * 0.14);
+    drawMark(ctx, f.rune, x + s * 0.78, y + s * 0.22, s * 0.15);
   }
   // 泉の口
   if (f.m === 'undine') {

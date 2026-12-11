@@ -245,6 +245,27 @@ test('ゼリーは合わせ表の2つを合わせる（液体は満杯を1つ）
   assert.equal(totals(p).water, undefined);
 });
 
+test('刻印したゼリーは、その属性の物を含む組だけ合わせる（金の刻印は繊維2つを布にせず、金粉と繊維を金糸にする）', () => {
+  const w = fromLayout(`
+    # # エ # #
+    # 繊 @金ゼ 繊 #
+    # # # # #
+  `);
+  step(w);
+  assert.equal(totals(w).cloth, undefined);
+  assert.equal(totals(w).fiber, 2);
+
+  const t = fromLayout(`
+    # # エ # #
+    # 粉 @金ゼ 繊 #
+    # # # # #
+  `);
+  step(t);
+  assert.equal(totals(t).thread, 1);
+  // 金糸は右（繊維のいたマス）に出る
+  assert.equal(at(t, 3, 1).id, 'thread');
+});
+
 test('賢者の石の変成：満ちた水を命の水に。素の石はつながった鉛を一気に金に', () => {
   const w = fromLayout(`
     # エ *賢 水 #

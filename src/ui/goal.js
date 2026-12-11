@@ -1,6 +1,6 @@
 // 右の欄の「今やること」と、盤に重ねる見本（③の感想：何をさせたいのか分からない）。
 // 中身は src/core/tutorial.js。見本はお手本のボットと同じ形なので、写せば動く。
-import { ALCH, ITEMS, TOOLS } from '../core/data.js';
+import { ALCH, ATTRS, ITEMS, TOOLS } from '../core/data.js';
 import { agentCount, currentResearch, placeAt, placeCheck, removeAt } from '../core/game.js';
 import { CHAPTERS, LAST_CHAPTER_NOW, RESEARCH } from '../core/progress.js';
 import { idx } from '../core/world.js';
@@ -81,15 +81,15 @@ function pieceName(hand) {
     return TOOLS[hand.id].name;
   }
   const a = ALCH[hand.id];
-  if (hand.mode !== 'aether') return a.short;
-  let s = `付与した${a.short}`;
+  if (hand.mode !== 'aether' && hand.mode !== 'rune') return a.short;
+  let s = hand.mode === 'rune' ? `${ATTRS[hand.rune].name}の刻印の${a.short}` : `付与した${a.short}`;
   if (a.fixDir || a.dir) s += hand.dir > 0 ? '・口は右' : '・口は左';
   return s;
 }
 function drawPiece(ctx, hand, x, y, s) {
   if (hand.kind === 'bp') drawBlueprint(ctx, bpOf(hand.id), x, y, s);
   else if (hand.kind === 'tool') drawTool(ctx, hand.id === 'feeder' ? { k: 'feeder', m: hand.feedM, dir: hand.dir } : { k: hand.id, dir: hand.dir }, x, y, s);
-  else if (hand.mode === 'aether') drawMachine(ctx, { m: hand.id, dir: hand.dir ?? 1, st: 'idle', mode: 'aether' }, x, y, s, 0);
+  else if (hand.mode === 'aether' || hand.mode === 'rune') drawMachine(ctx, { m: hand.id, dir: hand.dir ?? 1, st: 'idle', mode: hand.mode, rune: hand.rune }, x, y, s, 0);
   else drawReagent(ctx, hand.id, x, y, s, hand.dir ?? 1);
 }
 

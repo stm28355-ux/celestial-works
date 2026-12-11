@@ -4,7 +4,7 @@
 // 手持ち（inv）は店で買った物の数。置くと減り、外すと戻る。手持ちが無い物は置くときに店の値段で買う。
 // 付与した錬金素材は置くときに付与剤を1つ使う（手持ちの付与剤 → 倉庫のエーテル液 8 の順）。外すと手持ちに戻る。
 
-import { ALCH, FLUID_FULL, ITEMS } from './data.js';
+import { ALCH, ATTRS, FLUID_FULL, ITEMS } from './data.js';
 import { createWorld, idx, makeTool } from './world.js';
 import { mainOutput, measure, totalCost } from './blueprint.js';
 import { step } from './sim.js';
@@ -266,9 +266,11 @@ export function bpNeeds(g, id) {
   return { coins, agent: t.agent, paper: t.paper, leaf: t.leaf, total: t };
 }
 
-// hand：{ kind: 'alch'|'tool'|'bp', id, dir, mode: 'raw'|'aether', feedM }
+// hand：{ kind: 'alch'|'tool'|'bp', id, dir, mode: 'raw'|'aether'|'rune', rune（属性）, feedM }
+// 刻印（mode 'rune'）は付与剤1つと金箔1つを使う（外すと戻る）。5章の金箔の研究で開く
 // 返す物：{ ok, why, coins（払う銀）, agent（使う付与剤）}
 // why：'rock' 開いていない / 'full' ふさがっている / 'coins' 銀が足りない / 'agent' 付与剤が無い / 'enchant' 付与はまだ / 'locked'
+//      'rune' 刻印はまだ / 'leaf' 金箔が無い
 export function placeCheck(g, x, y, hand) {
   const w = g.world;
   if (x < 0 || y < 0 || x >= w.W || y >= w.H) return { ok: false, why: 'rock' };
@@ -302,8 +304,13 @@ export function placeCheck(g, x, y, hand) {
   if (hand.kind === 'alch') {
     if (!g.flags.enchant) return { ok: false, why: 'enchant' };
     if (ALCH[hand.id].noAether) return { ok: false, why: 'locked' };
+    if (hand.mode === 'rune') {
+      if (!g.flags.rune) return { ok: false, why: 'rune' };
+      if (!ATTRS[hand.rune]) return { ok: false, why: 'rune' };
+    }
     agent = 1;
     if (agentCount(g) < 1) return { ok: false, why: 'agent', coins, agent };
+    if (hand.mode === 'rune' && matCount(g, 'leaf') < 1) return { ok: false, why: 'leaf', coins, agent };
   }
   return { ok: true, coins, agent };
 }
@@ -340,7 +347,8 @@ export function placeAt(g, x, y, hand) {
   if (hand.kind === 'alch') {
     if (g.agent > 0) g.agent -= 1;
     else takeFromStores(g, 'aliquid', 1);
-    w.f[i] = { t: 'alc', m: hand.id, mode: 'aether', rune: null, dir: hand.dir ?? 1 };
+    if (hand.mode === 'rune') takeMat(g, 'leaf', 1);
+    w.f[i] = { t: 'alc', m: hand.id, mode: hand.mode === 'rune' ? 'rune' : 'aether', rune: hand.mode === 'rune' ? hand.rune : null, dir: hand.dir ?? 1 };
     w.c[i] = null;
     return chk;
   }
@@ -375,6 +383,7 @@ export function removeAt(g, x, y) {
     if (f.t === 'alc') {
       g.inv[key('alch', f.m)] = (g.inv[key('alch', f.m)] ?? 0) + 1;
       g.agent += 1;
+      if (f.mode === 'rune') g.mats.leaf = (g.mats.leaf ?? 0) + 1;
     } else if (f.t === 'tool') {
       g.inv[key('tool', f.k)] = (g.inv[key('tool', f.k)] ?? 0) + 1;
     } else if (f.t === 'bp') {

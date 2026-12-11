@@ -14,23 +14,23 @@ const SHAFT = `
   # 机 #
 `;
 
-// 燃料の畑（左の石刃・つる・泉・炉）だけを先に置く段。ほかの錬金素材と図面マスの所は壁にしておく。gens：燃料の畑の左端の x
+// 燃料の畑（左の石刃・つる・泉・炉）だけを先に置く段。ほかの錬金素材と図面マスの所は壁にしておく。gens：燃料の畑の左端の x、gy：上の端の y
 const GEN = new Set(['4,3', '3,5', '5,5', '2,6']);
-function genOnly(layout, gens = [0]) {
+function genOnly(layout, gens = [0], gy = 0) {
   return layout
     .split('\n')
     .map((r, y) =>
       r
         .trim()
         .split(/\s+/)
-        .map((tok, x) => (tok.startsWith('図') || (tok.startsWith('*') && !gens.some((g) => GEN.has(`${x - g},${y - 1}`))) ? '#' : tok))
+        .map((tok, x) => (tok.startsWith('図') || (tok.startsWith('*') && !gens.some((g) => GEN.has(`${x - g},${y - 1 - gy}`))) ? '#' : tok))
         .join(' '),
     )
     .join('\n');
 }
 // 燃料の畑を先に回してから、全部を置く（最初の茎は手で落とす。feed はその後に手で落とす物）
 function genFirst(guide) {
-  return { ...guide, stages: [{ layout: genOnly(guide.layout, guide.gens), drops: guide.drops, ticks: 200 }], drops: guide.feed ?? [] };
+  return { ...guide, stages: [{ layout: genOnly(guide.layout, guide.gens, guide.gy), drops: guide.drops, ticks: 200 }], drops: guide.feed ?? [] };
 }
 // 2つのお手本を横に並べる
 function besides(a, b) {
@@ -74,6 +74,33 @@ export const BP_PANE = {
     *刃 . *鱗
   `,
   ports: [{ side: 'down', at: 1, kind: 'out', item: 'pane' }],
+};
+// 金糸の図面（8×5）：仕入れ口の鉛が賢者の石の上で金になり、星砂が金粉に砕く。金粉は右へこぼれて落ち、
+// ゼリーの左で止まる。右のつるの茎を石刃が切り、繊維がゼリーの右で止まる。金糸は出口から下へ（繊維は通らない）
+export const BP_THREAD = {
+  id: '糸',
+  name: '金糸',
+  layout: `
+    # 仕:鉛 # # # # # #
+    *星 . . # # # # #
+    # *賢 . # . . *刃 #
+    # # . # . . # #
+    # # . *ゼ . *つ . *玉<
+  `,
+  ports: [{ side: 'down', at: 4, kind: 'out', item: 'thread' }],
+};
+// 錦の図面（3×1）：上から布、右から金糸を受け取り、ゼリーが錦に合わせる。錦は右の下の出口から
+export const BP_BROCADE = {
+  id: '錦',
+  name: '錦',
+  layout: `
+    . *ゼ .
+  `,
+  ports: [
+    { side: 'up', at: 0, kind: 'in', item: 'cloth' },
+    { side: 'right', at: 0, kind: 'in', item: 'thread' },
+    { side: 'down', at: 2, kind: 'out', item: 'brocade' },
+  ],
 };
 // エーテル結晶の工房（付与剤の工房の下に倉庫と穴）。hole：穴の右の物。いちばん下の段はエーテルの通り道
 const crystalLayout = (hole) => `
@@ -146,6 +173,52 @@ function withGen(right) {
   const r = right.trim().split('\n').map((s) => s.trim());
   return '\n' + left.map((l, y) => `${l} ${r[y]}`).join('\n') + '\n';
 }
+
+// 燃料の畑の上に、見本の工房を置く段（7行）を重ねる
+function withTemplates(top, body) {
+  const t = top.trim().split('\n').map((r) => r.trim());
+  return '\n' + t.join('\n') + body;
+}
+
+// 錦の工房：上の7行は金糸と錦の見本の工房（図面にする形）
+const BROCADE_TOP = `
+  # # # # # # # # # # # # # # # # # # # # # # #
+  # # 仕:鉛 # # # # # # # # # # # # # # # # # # # #
+  # *星 . . # # # # # # # # # # # # # # # # # #
+  # # *賢 . # . . *刃 # # # # . *ゼ . # # # # # # # #
+  # # # . # . . # # # # # # # # # # # # # # # #
+  # # # . *ゼ . *つ . *玉< # # # # # # # # # # # # # #
+  # # # # # # # # # # # # # # # # # # # # # # #
+`;
+// 錦の工房の右側（燃料の畑の右に足す）
+const BROCADE_PART = `
+  # # # # # # # . . . # # #
+  . . . . . . . . # . . . #
+  . # . . # . . . . *刃 . . #
+  # # # *刃 . . . . . # . . #
+  # # # # . . . . *つ . *玉< . #
+  # # *玉> . *つ . *ゼ . # # 図糸 . #
+  . . . # . # . 図錦 . . . # #
+  . . . . . . . 机 # 坂< 坂< # #
+  # # # # # # # # # # # # #
+`;
+const BROCADE_BPS = [
+  { ...BP_THREAD, frame: [1, 1] },
+  { ...BP_BROCADE, frame: [12, 3] },
+];
+// 命の水の所（錦の工房の右に足す）：泉の口の水が細い穴にたまり、付与した賢者の石が命の水に変える。
+// 研究机の右は空ける（4章の倉庫が残っていても置ける）
+const ELIXIR_PART = `
+  # # # # # #
+  . . . . . #
+  . . # # . #
+  # *玉> . # . #
+  # # . *賢 . #
+  # # 机 . # #
+  # # # # # #
+  # # # # # #
+  # # # # # #
+`;
 
 export const GUIDES = {
   // ---- 1章 素の錬金（手で落とす） ----
@@ -394,5 +467,114 @@ export const GUIDES = {
     layout: besides(withGen(PANE), FARM),
     gens: [0, 15],
     drops: [...BOOT, ...BOOT.map((d) => ({ ...d, x: d.x + 15 }))],
+  }),
+  // ---- 5章 金と刻印 ----
+  // 4章の倉庫（x 25, y 44）は中身があると外せないので、5章のお手本は左の端から置いて避ける
+  // 金：仕入れ口の鉛が縦穴を落ちて研究机の上で止まり、隣の付与した賢者の石が金に変える。金は研究机に入る
+  gold: genFirst({
+    at: [0, 39],
+    layout: withGen(`
+      # # # # # # # #
+      . . . . # 仕:鉛 # #
+      # # # . # . # #
+      # # # . # . # #
+      # # # . *賢 . # #
+      # # # # # 机 # #
+      # # # # # # # #
+      # # # # # # # #
+      # # # # # # # #
+    `),
+    drops: BOOT,
+  }),
+  // 金粉：金の工房の右に付与した星砂を足し、金を砕く。星砂へのエーテルは研究机の下を回して届ける
+  gdust: genFirst({
+    at: [0, 39],
+    layout: withGen(`
+      # # # # # # # #
+      . . . . # 仕:鉛 # #
+      # # # . # . # #
+      # # # . # . # #
+      # # # . *賢 . *星 #
+      # # # . . 机 . #
+      # # # # . . . #
+      # # # # # # # #
+      # # # # # # # #
+    `),
+    drops: BOOT,
+  }),
+  // 金箔：金粉の星砂を石刃に替えて、金を切る
+  leaf: genFirst({
+    at: [0, 39],
+    layout: withGen(`
+      # # # # # # # #
+      . . . . # 仕:鉛 # #
+      # # # . # . # #
+      # # # . # . # #
+      # # # . *賢 . *刃 #
+      # # # . . 机 . #
+      # # # # . . . #
+      # # # # # # # #
+      # # # # # # # #
+    `),
+    drops: BOOT,
+  }),
+  // 金糸：右でつるの茎を石刃が切り、繊維が研究机の上で止まる。左では鉛を賢者の石が金に、下の星砂が金粉にする。
+  // 間の金の刻印のゼリーは、金の物を含む組だけ合わせる（繊維が2つ並んでも布にしない）。金糸は繊維のいたマスに出て研究机に入る。
+  // 鉛は縦穴にたまって上の通り道をふさぐので、右の石刃・水玉へのエーテルは右の端の列を回す
+  thread: genFirst({
+    at: [0, 39],
+    layout: withGen(`
+      # 仕:鉛 # # # # # #
+      . . . . . . . .
+      . . # # # . . .
+      . . # . . *刃 . .
+      . . # . . # . .
+      *賢 . @金ゼ . *つ . *玉< .
+      . *星 . 机 . # . .
+      . . . . . . . .
+      # # # # # # # #
+    `),
+    drops: BOOT,
+  }),
+  // 命の水：泉の口の水が細い穴にたまり、隣の付与した賢者の石が満杯の水を命の水に変える。命の水は下の研究机に入る
+  elixir: genFirst({
+    at: [0, 39],
+    layout: withGen(`
+      # # # # # # # #
+      . . . . . . . #
+      # . # # # # . #
+      # *玉> . . # # . #
+      # # . *賢 . . . #
+      # # 机 # # # # #
+      # # # # # # # #
+      # # # # # # # #
+      # # # # # # # #
+    `),
+    drops: BOOT,
+  }),
+  // 錦：上に金糸と錦の見本の工房。図面にして、金糸の図面マスと錦の図面マスを置く。
+  // 左の2本のつるの繊維をゼリーが布に合わせ、布は錦の図面マスの上に止まる。右の金糸の図面マスは下へ金糸を出し、坂で錦の図面マスの右へ運ぶ。
+  // 錦の図面マスは布と金糸だけを受け取り（繊維は残る）、下の研究机へ錦を出す。右のつるの茎の上は壁なので、エーテルは上を回って右へ届く
+  brocade: genFirst({
+    at: [0, 32],
+    layout: withTemplates(BROCADE_TOP, withGen(BROCADE_PART)),
+    drops: BOOT.map((d) => ({ ...d, y: d.y + 7 })),
+    gy: 7,
+    blueprints: BROCADE_BPS,
+  }),
+  // 金の工房：錦の工房の右に、命の水の所を足す
+  works5: genFirst({
+    at: [0, 32],
+    layout: withTemplates(
+      BROCADE_TOP.trim().split('\n').map((r) => r.trim() + ' # # # # #').join('\n'),
+      withGen(
+        rowsOf(BROCADE_PART)
+          .map((r, y) => r.split(/\s+/).slice(0, -1).join(' ') + ' ' + rowsOf(ELIXIR_PART)[y])
+          .join('\n'),
+      ),
+    ),
+    drops: BOOT.map((d) => ({ ...d, y: d.y + 7 })),
+    gy: 7,
+    blueprints: BROCADE_BPS,
   }),
 };

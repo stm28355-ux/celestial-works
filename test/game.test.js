@@ -82,6 +82,25 @@ test('付与して置くには付与剤が1つ要り、外すと戻る。付与�
   assert.equal(placeCheck(createGame(), 3, 40, hand).why, 'enchant');
 });
 
+test('刻印して置くには金箔の研究が済んでいて、付与剤1つと金箔1つが要る。外すと両方戻る', () => {
+  const g = createGame({ testCh: 5 });
+  const hand = { kind: 'alch', id: 'slime', mode: 'rune', rune: 'gold', dir: 1 };
+  assert.equal(placeCheck(g, 3, 40, hand).why, 'rune');
+  g.flags.rune = true;
+  g.mats.leaf = 1;
+  const agent = g.agent;
+  assert.ok(placeAt(g, 3, 40, hand).ok);
+  const f = g.world.f[40 * g.world.W + 3];
+  assert.equal(f.mode, 'rune');
+  assert.equal(f.rune, 'gold');
+  assert.equal(g.mats.leaf, 0);
+  assert.equal(g.agent, agent - 1);
+  assert.equal(placeCheck(g, 4, 40, hand).why, 'leaf');
+  removeAt(g, 3, 40);
+  assert.equal(g.mats.leaf, 1);
+  assert.equal(g.agent, agent);
+});
+
 test('研究机に届けると研究が進み、褒美の銀と次の研究が来る', () => {
   const g = createGame();
   assert.equal(currentResearch(g).id, 'water');
