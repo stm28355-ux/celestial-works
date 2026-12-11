@@ -892,6 +892,21 @@ function toolPhase(w) {
         f.st = 'idle';
         continue;
       }
+      // 下が同じ液体で満ちていなければ、足す（端の量でも 8 までためられる）
+      const below = w.c[j];
+      if (below && below.id === f.out && below.amt !== undefined && !isAiry(below)) {
+        if (below.amt >= FLUID_FULL) {
+          f.st = 'jam';
+          continue;
+        }
+        const a = f.endless ? FLUID_FULL - below.amt : Math.min(FLUID_FULL - below.amt, f.stock[f.out]);
+        if (!f.endless) f.stock[f.out] -= a;
+        below.amt += a;
+        below.mv = w.tick;
+        f.st = 'work';
+        f.wt = w.tick;
+        continue;
+      }
       // 下の気体・エーテルは押しのける（固体も液体も同じ）。押しのけられなければつかえ
       if ((w.c[j] && !isAiry(w.c[j])) || (w.c[j] && !pushAiry(w, j))) {
         f.st = 'jam';

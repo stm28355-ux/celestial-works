@@ -28,6 +28,7 @@ import { el, slotCanvas } from './dom.js';
 import { drawGhost, ghostHover, goalTick, initGoal, noteDrop } from './goal.js';
 import { drawBoard, drawMachine, drawReagent, drawTool, rockArt as drawRock, stateBadge, toolState } from './draw.js';
 import { fmtAether, fmtAmount, fmtDelta, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
+import { RECIPES } from '../core/data.js';
 import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, PHASE_NOTE, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
 import { PALETTE, drawIcon, drawMark } from './icons.js';
 import { drawItem } from './items.js';
@@ -202,7 +203,7 @@ const hasDir = (hand) => !!hand && ((hand.kind === 'alch' && (ALCH[hand.id].dir 
 
 // 本編で game.js に渡す手の物
 function gameHand(hand) {
-  return { kind: hand.kind, id: hand.id, dir: hand.dir, mode: hand.kind === 'alch' ? state.alchMode : undefined, feedM: state.feedM };
+  return { kind: hand.kind, id: hand.id, dir: hand.dir, mode: hand.kind === 'alch' ? state.alchMode : undefined, feedM: state.feedM, out: hand.out };
 }
 
 function canPlace(x, y, hand = state.hand) {
@@ -833,6 +834,29 @@ function card(drawFn, title, lines, chips = []) {
   return d;
 }
 
+// 合わせ表（ゼリー）：左の2つを隣に並べると、右の1つになる。液体は 8 で1つ。まだ作っていない物も出す
+function recipeBox() {
+  const box = el('div', 'recipes');
+  box.append(el('div', 'recipes-title', '合わせ表（液体は 8 で1つ）'));
+  const made = state.g?.world.stats.made ?? {};
+  for (const [a, b, out] of RECIPES) {
+    const row = el('div', 'recipe');
+    for (const [k, id] of [a, '+', b, '=', out].entries()) {
+      if (id === '+' || id === '=') {
+        row.append(el('span', 'op', id === '+' ? '＋' : '→'));
+        continue;
+      }
+      const cv = slotCanvas(20, (g, sz) => drawItem(g, id, 0, 0, sz));
+      cv.title = ITEMS[id].name;
+      if (k === 4 && !TRIAL && !made[id]) cv.classList.add('new');
+      row.append(cv);
+    }
+    row.title = `${ITEMS[a].name}＋${ITEMS[b].name} → ${ITEMS[out].name}`;
+    box.append(row);
+  }
+  return box;
+}
+
 function attrChip(attr) {
   const s = document.createElement('span');
   s.className = 'chip';
@@ -872,6 +896,7 @@ function fixtureCard(f, near) {
     const lines = [`付与：${ALCH_TEXT[f.m].on}`, needLine(f, near)];
     if (f.m === 'salamander' && f.buf) lines.push(`たまったエーテル ${fmtAether(f.buf / AE)}`);
     if (f.m === 'dryad') lines.push(`隣の水 ${waterNear(state.hover)}/${FLUID_FULL}。8 あると茎が伸びる`);
+    if (f.m === 'slime') lines.push(recipeBox());
     if (ALCH[f.m].dir || ALCH[f.m].fixDir) lines.push('手が空のとき R で向きを変える');
     return card((g, s) => drawMachine(g, f, 0, 0, s, 0), a.name, lines, [attrChip(a.attr), stateChip(f.st ?? 'idle')]);
   }
@@ -892,6 +917,7 @@ function contentCard(c) {
     const a = ALCH[c.re];
     const lines = [`素：${ALCH_TEXT[c.re].raw}`];
     if (c.re === 'dryad') lines.push(`隣の水 ${waterNear(state.hover)}/${FLUID_FULL}`);
+    if (c.re === 'slime') lines.push(recipeBox());
     return card((g, s) => drawReagent(g, c.re, 0, 0, s, c.dir), `素の${a.short}`, lines, [attrChip(a.attr)]);
   }
   const d = ITEMS[c.id];
@@ -923,6 +949,7 @@ function handCard(h) {
       lines.push(`置くと付与剤を1つ使う（いま ${agentCount(state.g)}）。外すと戻る`);
     }
     lines.push('E で「素で落とす」と「付与して置く」を切り替える');
+    if (h.id === 'slime') lines.push(recipeBox());
     chips.push(attrChip(ALCH[h.id].attr));
   } else if (h.kind === 'alch') {
     title = ALCH[h.id].name;
@@ -968,7 +995,8 @@ function openPopup(cell) {
       closePopup();
     });
     grid.append(none);
-    for (const id of TRIAL ? Object.keys(ITEMS) : Object.keys(f.stock).filter((k) => f.stock[k] > 0 || f.out === k)) {
+    const made = Object.keys(state.g?.world.stats.made ?? {});
+    for (const id of TRIAL ? Object.keys(ITEMS) : Object.keys(ITEMS).filter((k) => k !== 'aether' && (f.stock[k] > 0 || f.out === k || made.includes(k)))) {
       const b = document.createElement('button');
       b.className = 'mini';
       b.title = ITEMS[id].name;
@@ -1445,7 +1473,7 @@ function selectFromGoal(hand) {
   }
   if (hand.feedM) state.feedM = hand.feedM;
   state.tab = hand.kind;
-  state.hand = { kind: hand.kind, id: hand.id, dir: hand.dir ?? 1 };
+  state.hand = { kind: hand.kind, id: hand.id, dir: hand.dir ?? 1, out: hand.out ?? undefined };
   sfx.place();
   renderSlots();
   updateSide(true);

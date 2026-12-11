@@ -276,7 +276,7 @@ export function placeAt(g, x, y, hand) {
     return chk;
   }
   if (hand.id === 'wall') w.f[i] = { t: 'wall' };
-  else w.f[i] = makeTool(hand.id, hand.id === 'feeder' ? { m: hand.feedM, dir: hand.dir ?? 1 } : { dir: hand.dir ?? 1 });
+  else w.f[i] = makeTool(hand.id, hand.id === 'feeder' ? { m: hand.feedM, dir: hand.dir ?? 1 } : { dir: hand.dir ?? 1, out: hand.out ?? null });
   if (hand.id !== 'grate') w.c[i] = null;
   return chk;
 }

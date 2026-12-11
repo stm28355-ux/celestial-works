@@ -9,7 +9,7 @@ import { GUIDES } from './guides.js';
 export function handOf(tok) {
   const { f, c } = parseCell(tok);
   if (f?.t === 'wall') return { kind: 'tool', id: 'wall' };
-  if (f?.t === 'tool') return { kind: 'tool', id: f.k, dir: f.dir, feedM: f.m };
+  if (f?.t === 'tool') return { kind: 'tool', id: f.k, dir: f.dir, feedM: f.m, out: f.out };
   if (f?.t === 'alc') return { kind: 'alch', id: f.m, dir: f.dir, mode: 'aether' };
   if (c?.re) return { kind: 'alch', id: c.re, dir: c.dir, mode: 'raw' };
   if (c) throw new Error(`お手本に素材は置けない：${tok}`);

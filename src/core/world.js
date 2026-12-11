@@ -116,6 +116,12 @@ export function parseCell(tok) {
     const { m, dir } = parseAlchToken(rest);
     return { f: makeTool('feeder', { m, dir }), c: null };
   }
+  // 倉庫：'倉' か '倉:液'（出す物）
+  if (tok.startsWith('倉:')) {
+    const out = ITEM_BY_TOKEN.get(tok.slice(2));
+    if (!out) throw new Error(`知らない素材です：${tok}`);
+    return { f: makeTool('store', { out }), c: null };
+  }
   if (tok.startsWith('坂')) {
     return { f: makeTool('slope', { dir: parseDir(tok[1] ?? '>') }), c: null };
   }
@@ -182,6 +188,7 @@ export function cellToken(f, c) {
   if (f.k === 'feeder') return '仕:' + alchToken(f.m, f.dir);
   if (f.k === 'slope') return '坂' + DIR_CHAR(f.dir);
   if (f.k === 'grate') return '格' + contentToken(c);
+  if (f.k === 'store' && f.out) return '倉:' + ITEMS[f.out].token;
   return TOOLS[f.k].token;
 }
 

@@ -12,6 +12,7 @@ export const CHAPTER_AIM = {
   1: '素の錬金素材を手で落として、何が起きるかを覚える章。自動で回るのは2章から',
   2: '付与して置いた錬金素材は、エーテルで働き続ける。手を離しても回る工房を作る章',
   3: '物を横と上へ運んで、工房を広く使う章',
+  4: 'ゼリーで2つの素材を1つに合わせる章。合わせる2つを、ゼリーの隣へ同時に届ける',
 };
 
 // tut：見本を最初から出す
@@ -19,7 +20,7 @@ export const HINTS = {
   water: {
     tut: true,
     aim: '水玉を研究机に落として、水を届ける',
-    how: ['水玉は止まると、はじけて水になる', '研究机は、上から入ってきた物を受け取る。横に置いただけでは入らない', '壁で縦の穴を作ると、落とした物がそれない'],
+    how: ['水玉は止まると、はじけて水になる', '研究机は、落ちてきた物を受け取る。隣で止まっている物は入らない', '壁で縦の穴を作ると、落とした物がそれない'],
   },
   stem: {
     tut: true,
@@ -68,6 +69,37 @@ export const HINTS = {
   pane: { aim: 'ガラスを切って、ガラス板にする', how: ['研究机の上で鱗がガラスを固め、隣の石刃が板に切る'] },
   carry: { aim: '氷を上へ運んで、研究机に届ける', how: ['羽は、上の列の物を昇らせる', '角笛は、口の前の物を横へ射出する'] },
   works: { aim: 'ガラス板と繊維を、両方作る', how: ['2つの工房を並べる。燃料の畑も2つ'] },
+  paper: {
+    aim: '繊維と水を、ゼリーで紙に合わせる',
+    how: [
+      'ゼリーは、隣の2つが合わせ表の組になると、1つに合わせる',
+      '研究机は紙しか受け取らないので、繊維は研究机の上で止まる',
+      '止まった繊維の隣にゼリー、反対の隣に水をためる',
+      'できた紙は繊維のいたマスに出て、研究机に落ちる',
+    ],
+  },
+  cloth: {
+    aim: '繊維と繊維を、ゼリーで布に合わせる',
+    how: ['ゼリーの左右に、別々のつるの繊維を落とす', '2つとも固体のときは、右の物のマスに出る。右の縦穴の下に研究机'],
+  },
+  crystal: {
+    aim: 'エーテル液を固めて、エーテル結晶にする',
+    how: ['小部屋の下を倉庫にして、エーテル液をためる', '倉庫をクリックして、出す物をエーテル液にする。下の穴に 8 たまると、隣の鱗が結晶にする'],
+  },
+  stardust: { aim: '結晶を砕いて、星屑にする', how: ['研究机の上で止まった結晶を、付与した星砂が砕く', '星屑は粉。囲っておかないと崩れる'] },
+  vial: {
+    aim: 'ガラスとエーテル液を、ゼリーで星の瓶に合わせる',
+    how: ['右上の仕入れ口の星砂を炉が溶かし、溶けたガラスは縦穴を落ちる', 'ガラスは研究机の上で止まる。ゼリーの反対の隣に、倉庫からエーテル液を出す'],
+  },
+  lens: {
+    aim: 'ガラス板と星屑を、ゼリーで星のレンズに合わせる',
+    how: [
+      '鱗は小部屋と縦穴の両方に働く。縦穴の溶けたガラスはガラスになって落ちる',
+      '研究机の上のガラスを、右の石刃が板に切る。左はゼリーなので、はじかれない',
+      'エーテル液の穴は、結晶にしてから下の星砂で星屑に砕く',
+    ],
+  },
+  works4: { aim: 'レンズと布を、両方作る', how: ['レンズの工房の右に、布の所を足す', '右の下の区画を2つ買って広げる'] },
 };
 
 // 置く順：壁 → 道具 → 付与した錬金素材
@@ -103,6 +135,7 @@ export function ghostCheck(g, id) {
   const w = g.world;
   const cells = [];
   const groups = new Map();
+  const setouts = [];
   let clear = 0;
   for (const c of gh.cells) {
     if (c.x < 0 || c.y < 0 || c.x >= w.W || c.y >= w.H) continue;
@@ -115,7 +148,10 @@ export function ghostCheck(g, id) {
       }
       continue;
     }
-    const st = cur === c.tok ? 'ok' : cur ? 'wrong' : 'todo';
+    // 倉庫は置いてあれば、出す物だけ後で合わせる
+    const outOnly = cur && c.tok.startsWith('倉') && cur.startsWith('倉') && cur !== c.tok;
+    if (outOnly) setouts.push({ x: c.x, y: c.y, out: c.tok.slice(2) });
+    const st = cur === c.tok || outOnly ? 'ok' : cur ? 'wrong' : 'todo';
     cells.push({ ...c, state: st });
     if (!groups.has(c.tok)) groups.set(c.tok, { tok: c.tok, hand: handOf(c.tok), total: 0, left: 0 });
     const gr = groups.get(c.tok);
@@ -124,10 +160,10 @@ export function ghostCheck(g, id) {
     if (st === 'wrong') clear += 1;
   }
   const list = [...groups.values()].sort((a, b) => rank(a.tok) - rank(b.tok));
-  const built = list.every((gr) => gr.left === 0) && clear === 0;
+  const built = list.every((gr) => gr.left === 0) && clear === 0 && setouts.length === 0;
   // 付与して置く物の数（見本の分だけ。もう置いた物は数えない）
   const agentsNeeded = list.filter((gr) => gr.hand?.mode === 'aether').reduce((s, gr) => s + gr.left, 0);
-  return { ...gh, cells, groups: list, clear, built, agentsNeeded };
+  return { ...gh, cells, groups: list, clear, built, agentsNeeded, setouts };
 }
 
 // 落とす順の名前（「水玉 → つる」）

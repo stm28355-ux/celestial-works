@@ -195,3 +195,10 @@ p.ng { color: var(--ng); }
 .ghost-note { color: #fff6c9; font-weight: 600; }
 .book-aim { color: #d6cce6; margin: 0 0 8px !important; }
 .res-aim { font-size: 13px; color: #d6cce6; margin: 1px 0 3px; }
+
+/* 合わせ表（ゼリーの札） */
+.recipes { margin-top: 6px; padding: 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.04); }
+.recipes-title { font-size: 12px; color: var(--muted, #aab); margin-bottom: 4px; }
+.recipe { display: flex; align-items: center; gap: 3px; height: 22px; }
+.recipe .op { font-size: 12px; color: var(--muted, #aab); width: 14px; text-align: center; }
+.recipe canvas.new { opacity: 0.55; outline: 1px dashed rgba(255, 255, 255, 0.35); }

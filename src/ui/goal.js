@@ -1,14 +1,16 @@
 // 右の欄の「今やること」と、盤に重ねる見本（③の感想：何をさせたいのか分からない）。
 // 中身は src/core/tutorial.js。見本はお手本のボットと同じ形なので、写せば動く。
-import { ALCH, TOOLS } from '../core/data.js';
+import { ALCH, ITEMS, TOOLS } from '../core/data.js';
 import { agentCount, currentResearch, placeAt, placeCheck, removeAt } from '../core/game.js';
-import { CHAPTERS, RESEARCH } from '../core/progress.js';
+import { CHAPTERS, LAST_CHAPTER_NOW, RESEARCH } from '../core/progress.js';
+import { idx } from '../core/world.js';
 import { CHAPTER_AIM, HINTS, dropOrder, ghostCheck } from '../core/tutorial.js';
 import { needChip } from './book.js';
 import { el, p, slotCanvas } from './dom.js';
 import { drawMachine, drawReagent, drawTool } from './draw.js';
 
 // api：{ g, select(hand), changed(), toast(text, kind), sfx }
+const ITEM_ID = Object.fromEntries(Object.entries(ITEMS).map(([id, d]) => [d.token, id]));
 let api = null;
 const gs = { id: null, on: false, ptr: 0, check: null, sig: '', t: 0 };
 
@@ -45,6 +47,7 @@ export function goalTick(now, force = false) {
     agentCount(g),
     c && c.groups.map((gr) => gr.left),
     c && c.clear,
+    c && c.setouts.length,
   ]);
   if (!force && sig === gs.sig) return;
   gs.sig = sig;
@@ -61,7 +64,11 @@ export function noteDrop(m) {
 
 // ---- 名前と絵 ----
 function pieceName(hand) {
-  if (hand.kind === 'tool') return TOOLS[hand.id].name;
+  if (hand.kind === 'tool') {
+    if (hand.id === 'feeder' && hand.feedM) return `${ALCH[hand.feedM].short}の仕入れ口`;
+    if (hand.id === 'store' && hand.out) return `${ITEMS[hand.out].name}を出す倉庫`;
+    return TOOLS[hand.id].name;
+  }
   const a = ALCH[hand.id];
   if (hand.mode !== 'aether') return a.short;
   let s = `付与した${a.short}`;
@@ -81,7 +88,7 @@ function render() {
   const g = api.g;
   const r = currentResearch(g);
   if (!r) {
-    box.append(p('muted', 'この版の研究は全部済んだ。4章からは次の版で遊べる'));
+    box.append(p('muted', `この版の研究は全部済んだ。${LAST_CHAPTER_NOW + 1}章からは次の版で遊べる`));
     return;
   }
   const ch = CHAPTERS.find((c) => c.n === r.ch);
@@ -142,6 +149,17 @@ function stepsBox(c) {
       extra.addEventListener('click', placeWalls);
     }
     box.append(stepRow((ctx, s) => drawPiece(ctx, gr.hand, 0, 0, s), `${pieceName(gr.hand)}を置く`, gr.left, pick, extra));
+  }
+  for (const so of c.setouts) {
+    const fix = el('button', 'btn small', '合わせる');
+    fix.addEventListener('click', () => {
+      const f = g.world.f[idx(g.world, so.x, so.y)];
+      if (f?.k === 'store') f.out = ITEM_ID[so.out];
+      api.sfx.place();
+      api.changed();
+      goalTick(performance.now(), true);
+    });
+    box.append(stepRow((ctx, s) => drawTool(ctx, { k: 'store', dir: 1 }, 0, 0, s), `倉庫の出す物を${ITEMS[ITEM_ID[so.out]].name}にする`, 1, null, fix));
   }
   const short = c.agentsNeeded - agentCount(g);
   if (short > 0) box.append(p('step-warn', `付与剤が ${short} 足りない。ほかで付与して置いた物を外すと、付与剤が戻る`));

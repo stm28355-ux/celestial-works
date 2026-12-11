@@ -65,6 +65,15 @@ export const CHAPTERS = [
     start: { alch: ['hermes'], tool: ['slope'] },
     journal: ['工房が手狭になってきた。物を横へ、上へ運べれば、もっと広く使える。', '星砂は止まると砂になる。砂は火で溶けるだろうか。'],
   },
+  {
+    n: 4,
+    name: '合わせる',
+    start: { alch: ['slime'], flags: ['upper'] },
+    journal: [
+      'スライムゼリーは、隣り合った2つの物を1つに合わせる。何と何が合うかは、合わせ表に書いておいた。',
+      '上の階も借りられることになった。広げるには銀と、作った布や板が要る。',
+    ],
+  },
 ];
 
 // 研究。needs：研究机に届ける物と数（液体は 8 で1つ）。unlock：開く物。reward：褒美の銀と付与剤
@@ -87,6 +96,14 @@ export const RESEARCH = [
   { id: 'pane', ch: 3, name: 'ガラス板', needs: { pane: 25 }, unlock: {}, reward: { coins: 120, agent: 2 } },
   { id: 'carry', ch: 3, name: '氷を運び上げる', needs: { ice: 64 }, unlock: {}, reward: { coins: 140, agent: 2 } },
   { id: 'works', ch: 3, name: '運ぶ工房', needs: { pane: 60, fiber: 120 }, unlock: {}, reward: { coins: 200 } },
+  // 4章 合わせる
+  { id: 'paper', ch: 4, name: '紙', needs: { paper: 12 }, unlock: {}, reward: { coins: 150, agent: 2 } },
+  { id: 'cloth', ch: 4, name: '布', needs: { cloth: 12 }, unlock: {}, reward: { coins: 150, agent: 2 } },
+  { id: 'crystal', ch: 4, name: 'エーテル結晶', needs: { crystal: 8 }, unlock: {}, reward: { coins: 160, agent: 2 } },
+  { id: 'stardust', ch: 4, name: '星屑', needs: { stardust: 12 }, unlock: {}, reward: { coins: 160, agent: 2 } },
+  { id: 'vial', ch: 4, name: '星の瓶', needs: { vial: 12 }, unlock: {}, reward: { coins: 180, agent: 2 } },
+  { id: 'lens', ch: 4, name: '星のレンズ', needs: { lens: 12 }, unlock: {}, reward: { coins: 200, agent: 2 } },
+  { id: 'works4', ch: 4, name: '合わせる工房', needs: { lens: 30, cloth: 40 }, unlock: {}, reward: { coins: 300 } },
 ];
 
-export const LAST_CHAPTER_NOW = 3; // 序盤（③）までの版。4章からは工程5 で足す
+export const LAST_CHAPTER_NOW = 4; // 工程5 の途中。5章からは 5c 以降で足す
