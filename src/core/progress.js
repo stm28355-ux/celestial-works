@@ -76,7 +76,7 @@ export const CHAPTERS = [
   },
 ];
 
-// 研究。needs：研究机に届ける物と数（液体は 8 で1つ）。unlock：開く物。reward：褒美の銀と付与剤
+// 研究。needs：研究机に届ける物と数（液体は 8 で1つ）。unlock：開く物。reward：褒美の銀と付与剤と素材（mats は手元に入る）
 export const RESEARCH = [
   // 1章 素の錬金
   { id: 'water', ch: 1, name: '水を届ける', needs: { water: 2 }, unlock: { alch: ['dryad'], tool: ['sell'] }, reward: { coins: 30 } },
@@ -97,7 +97,8 @@ export const RESEARCH = [
   { id: 'carry', ch: 3, name: '氷を運び上げる', needs: { ice: 64 }, unlock: {}, reward: { coins: 140, agent: 2 } },
   { id: 'works', ch: 3, name: '運ぶ工房', needs: { pane: 60, fiber: 120 }, unlock: {}, reward: { coins: 200 } },
   // 4章 合わせる
-  { id: 'paper', ch: 4, name: '紙', needs: { paper: 12 }, unlock: {}, reward: { coins: 150, agent: 2 } },
+  { id: 'paper', ch: 4, name: '紙', needs: { paper: 12 }, unlock: { flags: ['blueprint'] }, reward: { coins: 150, agent: 2, mats: { paper: 4 } } },
+  { id: 'bp', ch: 4, name: '図面にする', needs: { pane: 48 }, unlock: {}, reward: { coins: 150, agent: 2 } },
   { id: 'cloth', ch: 4, name: '布', needs: { cloth: 12 }, unlock: {}, reward: { coins: 150, agent: 2 } },
   { id: 'crystal', ch: 4, name: 'エーテル結晶', needs: { crystal: 8 }, unlock: {}, reward: { coins: 160, agent: 2 } },
   { id: 'stardust', ch: 4, name: '星屑', needs: { stardust: 12 }, unlock: {}, reward: { coins: 160, agent: 2 } },

@@ -14,7 +14,7 @@ const SHAFT = `
   # 机 #
 `;
 
-// 燃料の畑（左の石刃・つる・泉・炉）だけを先に置く段。ほかの錬金素材の所は壁にしておく。gens：燃料の畑の左端の x
+// 燃料の畑（左の石刃・つる・泉・炉）だけを先に置く段。ほかの錬金素材と図面マスの所は壁にしておく。gens：燃料の畑の左端の x
 const GEN = new Set(['4,3', '3,5', '5,5', '2,6']);
 function genOnly(layout, gens = [0]) {
   return layout
@@ -23,7 +23,7 @@ function genOnly(layout, gens = [0]) {
       r
         .trim()
         .split(/\s+/)
-        .map((tok, x) => (tok.startsWith('*') && !gens.some((g) => GEN.has(`${x - g},${y - 1}`)) ? '#' : tok))
+        .map((tok, x) => (tok.startsWith('図') || (tok.startsWith('*') && !gens.some((g) => GEN.has(`${x - g},${y - 1}`))) ? '#' : tok))
         .join(' '),
     )
     .join('\n');
@@ -62,6 +62,19 @@ const PANE = `
   *刃 . *鱗 . #
   # 机 # # #
 `;
+// ガラス板の図面（3×4）：仕入れ口の星砂を炉が溶かし、鱗が固め、石刃が板に切る。出口は下（板だけ通す）。
+// お手本の blueprints の frame は、見本の工房の左上（お手本の at から）。画面の「今やること」が枠に使う
+export const BP_PANE = {
+  id: '板',
+  name: 'ガラス板',
+  layout: `
+    仕:星 # #
+    . 格 #
+    *火 . #
+    *刃 . *鱗
+  `,
+  ports: [{ side: 'down', at: 1, kind: 'out', item: 'pane' }],
+};
 // エーテル結晶の工房（付与剤の工房の下に倉庫と穴）。hole：穴の右の物。いちばん下の段はエーテルの通り道
 const crystalLayout = (hole) => `
   # # # # # # # # # # # # # #
@@ -294,6 +307,25 @@ export const GUIDES = {
       # # # # # # # #
     `),
     drops: BOOT,
+  }),
+  // 図面にする：下の見本の所にガラス板の工房（仕入れ口・炉・格子・鱗・石刃）を組み、図面の机で図面にして、
+  // 図面マスを3つ並べる。図面マスは上の通り道からエーテルを取り、下の研究机へ板を出す。
+  // 見本の工房は壁で囲まれていて動かない（図面にするための形）
+  bp: genFirst({
+    at: [14, 39],
+    layout: withGen(`
+      # # # # # # # #
+      . . . . . . . #
+      # 図板 . 図板 . 図板 # #
+      # 机 # 机 # 机 # #
+      # # # # # # # #
+      # 仕:星 # # # # # #
+      # . 格 # # # # #
+      # *火 . # # # # #
+      # *刃 . *鱗 # # # #
+    `),
+    drops: BOOT,
+    blueprints: [{ ...BP_PANE, frame: [11, 5] }],
   }),
   // 布：2本のつるの繊維を、ゼリーの左右の縦穴へはじく。ゼリーが2つを布に合わせ、右の研究机へ落ちる
   cloth: genFirst({

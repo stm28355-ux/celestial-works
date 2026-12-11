@@ -78,6 +78,15 @@ export const HINTS = {
       'できた紙は繊維のいたマスに出て、研究机に落ちる',
     ],
   },
+  bp: {
+    aim: 'ガラス板の工房を図面にして、図面マスを3つ並べる',
+    how: [
+      '燃料の畑と、下のガラス板の工房の見本を組む。見本は壁で囲まれていて動かない、図面にするための形',
+      '畑に素を落として動かしてから、図面の机で見本の工房を枠で囲み、下の出口をガラス板にして測る',
+      '図面マスは、測った工房と同じ働きを1マスでする。置くたびに中の錬金素材と紙1つを使い、外すと戻る',
+      '図面マスは隣の通り道からエーテルを取り、下の研究机へ板を出す',
+    ],
+  },
   cloth: {
     aim: '繊維と繊維を、ゼリーで布に合わせる',
     how: ['ゼリーの左右に、別々のつるの繊維を落とす', '2つとも固体のときは、右の物のマスに出る。右の縦穴の下に研究机'],
@@ -102,9 +111,10 @@ export const HINTS = {
   works4: { aim: 'レンズと布を、両方作る', how: ['レンズの工房の右に、布の所を足す', '右の下の区画を2つ買って広げる'] },
 };
 
-// 置く順：壁 → 道具 → 付与した錬金素材
+// 置く順：壁 → 道具 → 付与した錬金素材 → 図面マス（見本の工房を図面にしてから）
 function rank(tok) {
   if (tok === '#') return 0;
+  if (tok.startsWith('図')) return 3;
   if (tok.startsWith('*') || tok.startsWith('@')) return 2;
   return 1;
 }
@@ -161,9 +171,11 @@ export function ghostCheck(g, id) {
   }
   const list = [...groups.values()].sort((a, b) => rank(a.tok) - rank(b.tok));
   const built = list.every((gr) => gr.left === 0) && clear === 0 && setouts.length === 0;
+  // 図面マスより前の形（燃料の畑を落として動かしてから、図面を作って図面マスを置く）
+  const base = clear === 0 && setouts.length === 0 && list.every((gr) => gr.left === 0 || gr.tok.startsWith('図'));
   // 付与して置く物の数（見本の分だけ。もう置いた物は数えない）
   const agentsNeeded = list.filter((gr) => gr.hand?.mode === 'aether').reduce((s, gr) => s + gr.left, 0);
-  return { ...gh, cells, groups: list, clear, built, agentsNeeded, setouts };
+  return { ...gh, cells, groups: list, clear, built, base, agentsNeeded, setouts };
 }
 
 // 落とす順の名前（「水玉 → つる」）

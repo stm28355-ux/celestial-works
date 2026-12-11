@@ -1,7 +1,7 @@
 // お手本のボット：研究ごとのお手本（src/core/guides.js）を、本編と同じ決まり（値段・付与剤・開いた物）で置いて動かす。
 // テスト（test/campaign.test.js）と測る道具（tools/campaign.mjs）が使う。
 
-import { createGame, currentResearch, gameStep, placeAt, placeCheck, removeAt, isOpen } from './game.js';
+import { createGame, currentResearch, gameStep, makeBlueprint, placeAt, placeCheck, removeAt, isOpen } from './game.js';
 import { cellToken, parseCell } from './world.js';
 import { GUIDES } from './guides.js';
 
@@ -9,6 +9,7 @@ import { GUIDES } from './guides.js';
 export function handOf(tok) {
   const { f, c } = parseCell(tok);
   if (f?.t === 'wall') return { kind: 'tool', id: 'wall' };
+  if (f?.t === 'bp') return { kind: 'bp', id: f.id };
   if (f?.t === 'tool') return { kind: 'tool', id: f.k, dir: f.dir, feedM: f.m, out: f.out };
   if (f?.t === 'alc') return { kind: 'alch', id: f.m, dir: f.dir, mode: 'aether' };
   if (c?.re) return { kind: 'alch', id: c.re, dir: c.dir, mode: 'raw' };
@@ -105,11 +106,49 @@ export function runResearch(g, guide, maxTicks = 8 * 60 * 30) {
   const r0 = currentResearch(g);
   const coins0 = g.world.coins;
   if (!guide.keep) clearAll(g);
+  // お手本の図面を作る（同じ名前の図面が無ければ）
+  for (const b of guide.blueprints ?? []) if (!g.bps[b.id]) makeBlueprint(g, b.layout, b.ports, b.name, b.id);
   const t0 = g.rec.ticks;
   const errors = runStages(g, guide);
   errors.push(...build(g, guide));
   const { dropped } = runTicks(g, guide.at, schedule(guide), maxTicks, r0);
   return { ticks: g.rec.ticks - t0, done: currentResearch(g) !== r0, coins0, coins1: g.world.coins, errors, dropped };
+}
+
+// 人の順で1つの研究を進める：見本の形を全部置いてから、落とす所に最初の素を落とし、
+// 研究机に何も入らないまま 40 秒たったら（止まったら）もう一度落とす。図面は形を置く前に作る。
+// 返す物：{ ticks, done, errors, drops }
+export function runAsHuman(g, guide, maxTicks = 8 * 600) {
+  const r0 = currentResearch(g);
+  if (!guide.keep) clearAll(g);
+  for (const b of guide.blueprints ?? []) if (!g.bps[b.id]) makeBlueprint(g, b.layout, b.ports, b.name, b.id);
+  const errors = build(g, guide);
+  const first = guide.stages ? guide.stages[0] : guide;
+  const once = (first.drops ?? []).map((d) => ({ ...d, times: d.times, every: d.every }));
+  const t0 = g.rec.ticks;
+  let drops = 0;
+  const sum = () => Object.values(g.world.research.got).reduce((a, b) => a + b, 0);
+  const dropAll = (times) => {
+    const plan = schedule({ drops: once.map((d) => ({ ...d, times })) });
+    drops += runTicks(g, guide.at, plan, Math.max(1, ...plan.map((e) => e.t + 1)) + 8, r0).dropped;
+  };
+  dropAll(Math.max(1, ...once.map((d) => d.times)));
+  // 段のあるお手本の、形ができてから落とす物（feed）
+  const feed = guide.stages ? schedule(guide) : [];
+  if (feed.length) runTicks(g, guide.at, feed, Math.max(...feed.map((e) => e.t)) + 8, r0);
+  let last = sum();
+  let quiet = 0;
+  while (g.rec.ticks - t0 < maxTicks && currentResearch(g) === r0) {
+    runTicks(g, guide.at, [], 80, r0);
+    const now = sum();
+    quiet = now === last ? quiet + 80 : 0;
+    last = now;
+    if (quiet >= 320 && once.length) {
+      dropAll(1);
+      quiet = 0;
+    }
+  }
+  return { ticks: g.rec.ticks - t0, done: currentResearch(g) !== r0, errors, drops };
 }
 
 // 章の順に全部のお手本を置いていく（通し）

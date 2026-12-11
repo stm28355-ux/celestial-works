@@ -293,6 +293,108 @@ export function drawReagent(ctx, m, x, y, s, dir = 1) {
   drawIcon(ctx, m, x + s * 0.16, y + s * 0.16, s * 0.68, dir);
 }
 
+// ---- 図面マス ----
+// 青い図面の紙に、主に出す物の絵。面の三角：入口は緑で内向き、出口は金で外向き
+const SIDE_ROT = { up: 0, right: Math.PI / 2, down: Math.PI, left: -Math.PI / 2 };
+function portMark(ctx, side, kind, x, y, s) {
+  ctx.save();
+  ctx.translate(x + s / 2, y + s / 2);
+  ctx.rotate(SIDE_ROT[side]);
+  // 上の面に描いてから回す。内向き＝下を指す、外向き＝上を指す
+  const w = s * 0.17;
+  const top = -s * 0.5;
+  const h = s * 0.15;
+  ctx.beginPath();
+  if (kind === 'in') {
+    ctx.moveTo(-w, top + s * 0.02);
+    ctx.lineTo(w, top + s * 0.02);
+    ctx.lineTo(0, top + s * 0.02 + h);
+  } else {
+    ctx.moveTo(-w, top + s * 0.02 + h);
+    ctx.lineTo(w, top + s * 0.02 + h);
+    ctx.lineTo(0, top + s * 0.02);
+  }
+  ctx.closePath();
+  ctx.fillStyle = kind === 'in' ? '#7fe0a0' : '#ffd36b';
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.lineWidth = Math.max(1, s * 0.04);
+  ctx.stroke();
+  ctx.fill();
+  ctx.restore();
+}
+function paper(ctx, x, y, s, glow, dim) {
+  ctx.save();
+  if (dim) ctx.globalAlpha = 0.6;
+  if (glow > 0) {
+    ctx.shadowColor = `rgba(140,200,255,${0.5 + glow * 0.5})`;
+    ctx.shadowBlur = s * (0.2 + glow * 0.4);
+  }
+  ctx.fillStyle = '#1f4f8f';
+  roundRect(ctx, x + s * 0.05, y + s * 0.05, s * 0.9, s * 0.9, s * 0.08);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(150,200,255,0.35)';
+  ctx.lineWidth = Math.max(1, s * 0.025);
+  for (let k = 1; k < 4; k++) {
+    line(ctx, x + s * (0.05 + 0.225 * k), y + s * 0.1, x + s * (0.05 + 0.225 * k), y + s * 0.9);
+    line(ctx, x + s * 0.1, y + s * (0.05 + 0.225 * k), x + s * 0.9, y + s * (0.05 + 0.225 * k));
+  }
+  ctx.strokeStyle = '#d8e9ff';
+  ctx.lineWidth = Math.max(1.2, s * 0.05);
+  roundRect(ctx, x + s * 0.09, y + s * 0.09, s * 0.82, s * 0.82, s * 0.06);
+  ctx.stroke();
+  ctx.restore();
+}
+// d：図面（無ければ白紙の図面）。st：図面マスの様子
+export function drawBlueprint(ctx, d, x, y, s, st = 'idle', glow = 0) {
+  paper(ctx, x, y, s, glow, st === 'starve');
+  const out = d?.ports?.filter((q) => q.kind === 'out').sort((a, b) => b.amt - a.amt)[0]?.item;
+  ctx.save();
+  if (st === 'starve') ctx.globalAlpha = 0.5;
+  if (out) drawItem(ctx, out, x + s * 0.22, y + s * 0.22, s * 0.56);
+  else {
+    ctx.strokeStyle = '#d8e9ff';
+    ctx.lineWidth = Math.max(1, s * 0.05);
+    roundRect(ctx, x + s * 0.32, y + s * 0.32, s * 0.36, s * 0.36, s * 0.04);
+    ctx.stroke();
+  }
+  ctx.restore();
+  for (const q of d?.ports ?? []) portMark(ctx, q.side, q.kind, x, y, s);
+  stateBadge(ctx, st, x, y, s);
+}
+// 図面の机：机の上の青い図面と鉛筆
+export function drawDesignDesk(ctx, x, y, s) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#6b4a2b';
+  ctx.fillRect(s * 0.06, s * 0.58, s * 0.88, s * 0.12);
+  ctx.fillRect(s * 0.14, s * 0.7, s * 0.09, s * 0.26);
+  ctx.fillRect(s * 0.77, s * 0.7, s * 0.09, s * 0.26);
+  ctx.fillStyle = '#1f4f8f';
+  ctx.beginPath();
+  ctx.moveTo(s * 0.12, s * 0.56);
+  ctx.lineTo(s * 0.3, s * 0.12);
+  ctx.lineTo(s * 0.88, s * 0.12);
+  ctx.lineTo(s * 0.86, s * 0.56);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#d8e9ff';
+  ctx.lineWidth = Math.max(1, s * 0.04);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(150,200,255,0.6)';
+  line(ctx, s * 0.36, s * 0.24, s * 0.78, s * 0.24);
+  line(ctx, s * 0.32, s * 0.34, s * 0.76, s * 0.34);
+  line(ctx, s * 0.27, s * 0.44, s * 0.62, s * 0.44);
+  ctx.strokeStyle = '#ffd36b';
+  ctx.lineWidth = Math.max(1.5, s * 0.07);
+  line(ctx, s * 0.6, s * 0.52, s * 0.86, s * 0.28);
+  ctx.fillStyle = '#3a2a1a';
+  ctx.beginPath();
+  ctx.arc(s * 0.59, s * 0.53, s * 0.03, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 // 道具の止まった印の種類（仕入れ口の「starve」は銀が足りない）
 export function toolState(f) {
   return f.k === 'feeder' && f.st === 'starve' ? 'nosilver' : f.st;
@@ -360,10 +462,11 @@ export function drawBoard(ctx, w, view, o) {
       if (!f || f.t === 'wall') continue;
       const px = ox + x * cs;
       const py = oy + y * cs;
-      if (f.t === 'alc') {
+      if (f.t === 'alc' || f.t === 'bp') {
         const worked = f.wt !== undefined && w.tick - 1 - f.wt < beatLen && f.st === 'work';
         const glow = worked ? 1 - (w.tick - 1 - f.wt + o.alpha) / beatLen : 0;
-        drawMachine(ctx, f, px, py, cs, Math.max(0, glow));
+        if (f.t === 'bp') drawBlueprint(ctx, w.bps?.[f.id], px, py, cs, f.st, Math.max(0, glow));
+        else drawMachine(ctx, f, px, py, cs, Math.max(0, glow));
       } else {
         drawTool(ctx, f, px, py, cs);
         if (f.st === 'starve' || f.st === 'jam') stateBadge(ctx, toolState(f), px, py, cs);

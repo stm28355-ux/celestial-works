@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agentCount, createGame, currentResearch } from '../src/core/game.js';
-import { build, runResearch } from '../src/core/bot.js';
+import { build, clearAll, runAsHuman, runResearch } from '../src/core/bot.js';
 import { GUIDES } from '../src/core/guides.js';
 import { RESEARCH } from '../src/core/progress.js';
 import { HINTS, dropOrder, ghostCheck, ghostOf } from '../src/core/tutorial.js';
@@ -48,4 +48,38 @@ test('付与のつる：前の炉を残したままでも付与剤が足り、�
   const r = runResearch(g, flat, 8 * 180);
   assert.equal(r.done, true);
   assert.deepEqual(r.errors, []);
+});
+
+test('図面にする：人の順（畑と見本を組んで落とし、図面を作ってから図面マスを置く）で研究が済む', () => {
+  const g = createGame({ testCh: 4 });
+  runResearch(g, GUIDES.paper);
+  assert.equal(currentResearch(g).id, 'bp');
+  const gd = GUIDES.bp;
+  const first = { at: gd.at, layout: gd.layout.replace(/図板/g, '.'), drops: gd.stages[0].drops, ticks: 200 };
+  // 図面マスの前の形ができたら、見本は落とす所を出す
+  clearAll(g);
+  build(g, first);
+  const c = ghostCheck(g, 'bp');
+  assert.equal(c.base, true);
+  assert.equal(c.built, false);
+  const r = runResearch(g, { ...gd, stages: [first], keep: true }, 8 * 300);
+  assert.equal(r.done, true);
+  assert.deepEqual(r.errors, []);
+  assert.equal(ghostCheck(g, 'bp').built, true);
+});
+
+test('人の順：段のあるお手本（2〜4章）は、形を全部置いて落とし、止まったらもう一度落とせば済む', () => {
+  for (const ch of [2, 3, 4]) {
+    const g = createGame({ testCh: ch });
+    while (currentResearch(g)?.ch === ch) {
+      const id = currentResearch(g).id;
+      const gd = GUIDES[id];
+      for (const pre of gd.before ?? []) pre(g);
+      if (gd.stages) {
+        const r = runAsHuman(g, gd);
+        assert.ok(r.done, `${id} が人の順で済まない`);
+        assert.deepEqual(r.errors, [], id);
+      } else assert.ok(runResearch(g, gd).done, id);
+    }
+  }
 });

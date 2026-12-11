@@ -26,8 +26,10 @@ import { VERSION } from '../version.js';
 import { journalWindow, needChip, recordsWindow, researchBook, sectionWindow, shopWindow } from './book.js';
 import { el, slotCanvas } from './dom.js';
 import { drawGhost, ghostHover, goalTick, initGoal, noteDrop } from './goal.js';
-import { drawBoard, drawMachine, drawReagent, drawTool, rockArt as drawRock, stateBadge, toolState } from './draw.js';
-import { fmtAether, fmtAmount, fmtDelta, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
+import { drawBlueprint, drawBoard, drawDesignDesk, drawMachine, drawReagent, drawTool, rockArt as drawRock, stateBadge, toolState } from './draw.js';
+import { cellLines, designWindow, dropBlueprint, handLines } from './design.js';
+import { BP_MAX, perMinute } from '../core/blueprint.js';
+import { fmtAether, fmtAmount, fmtDelta, fmtRate, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
 import { RECIPES } from '../core/data.js';
 import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, PHASE_NOTE, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
 import { PALETTE, drawIcon, drawMark } from './icons.js';
@@ -68,12 +70,15 @@ const WHY = {
   agent: '付与剤が無い',
   enchant: '付与は 2章から',
   locked: 'まだ開いていない',
+  paper: '紙が足りない',
+  leaf: '金箔が足りない',
 };
 
 // 手持ちの並び：試し場は何でも、本編は開いた物だけ
 function tabList(tab) {
-  if (TRIAL) return TABS[tab].list;
+  if (TRIAL) return TABS[tab]?.list ?? [];
   if (tab === 'item') return [];
+  if (tab === 'bp') return state.g.flags.blueprint ? Object.keys(state.g.bps) : [];
   return unlockedList(state.g, tab);
 }
 function feedList() {
@@ -230,7 +235,7 @@ function place(x, y) {
     const r = placeAt(state.g, x, y, gameHand(h));
     if (r.ok && r.coins) addFloat(i, fmtDelta(-r.coins), '#ff9a9a'); // その場で買った
     if (r.ok && h.kind === 'alch' && state.alchMode === 'raw') noteDrop(h.id);
-    if (r.ok && (h.kind === 'alch' ? state.alchMode === 'aether' : h.id !== 'wall')) state.slotsDirty = true; // 手持ちの数が変わった
+    if (r.ok && (h.kind === 'alch' ? state.alchMode === 'aether' : h.kind === 'bp' || h.id !== 'wall')) state.slotsDirty = true; // 手持ちの数が変わった
     return;
   }
   if (h.kind === 'item') {
@@ -290,6 +295,59 @@ function applyAt(x, y, button, first) {
   }
 }
 
+// ---- 図面の机：盤の上を囲む ----
+function toggleFraming() {
+  state.framing = state.framing ? null : { a: null, b: null };
+  state.hand = null;
+  if (state.framing) state.tab = 'bp';
+  sfx.place();
+  renderSlots();
+  updateSide(true);
+}
+// 枠は BP_MAX×BP_MAX まで（引っぱった先を縮める）
+function clampFrame(a, c) {
+  const lim = (v, o) => Math.max(o - BP_MAX + 1, Math.min(o + BP_MAX - 1, v));
+  return { x: lim(c.x, a.x), y: lim(c.y, a.y) };
+}
+function openDesign(rect, preset = []) {
+  initAudio();
+  sfx.open();
+  designWindow(ui, rect, preset);
+}
+function drawFrame(time) {
+  const fr = state.framing;
+  const a = fr.a ?? state.hover;
+  const b = fr.a ? fr.b : state.hover;
+  if (!a || !b) return;
+  const cs = state.cs;
+  const x0 = Math.min(a.x, b.x);
+  const y0 = Math.min(a.y, b.y);
+  const w = Math.abs(a.x - b.x) + 1;
+  const h = Math.abs(a.y - b.y) + 1;
+  const px = state.ox + x0 * cs;
+  const py = state.oy + y0 * cs;
+  ctx.save();
+  ctx.fillStyle = 'rgba(31,79,143,0.25)';
+  ctx.fillRect(px, py, w * cs, h * cs);
+  ctx.strokeStyle = '#d8e9ff';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 4]);
+  ctx.lineDashOffset = -((time * 12) % 10);
+  ctx.strokeRect(px + 1, py + 1, w * cs - 2, h * cs - 2);
+  ctx.setLineDash([]);
+  if (fr.a) {
+    ctx.font = `bold ${Math.max(12, Math.round(cs * 0.45))}px system-ui, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    ctx.strokeText(`${w}×${h}`, px + 2, py - 2);
+    ctx.fillStyle = '#d8e9ff';
+    ctx.fillText(`${w}×${h}`, px + 2, py - 2);
+  }
+  ctx.restore();
+}
+
 function lineCells(a, b) {
   const out = [];
   let { x, y } = a;
@@ -330,6 +388,11 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const cell = cellAt(px, py);
   if (!cell) return;
+  if (state.framing) {
+    if (e.button === 2) toggleFraming();
+    else if (e.button === 0) state.framing = { a: cell, b: cell };
+    return;
+  }
   const f = state.world.f[idx(state.world, cell.x, cell.y)];
   // 閉じた区画をクリックすると、開く窓
   if (!TRIAL && e.button === 0 && f?.rock) {
@@ -356,6 +419,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
   const cell = cellAt(px, py);
   state.hover = cell;
+  if (state.framing?.a && cell) state.framing.b = clampFrame(state.framing.a, cell);
   if (state.drag && cell && (cell.x !== state.drag.last.x || cell.y !== state.drag.last.y)) {
     state.drag.moved = true;
     if (!state.drag.popup) for (const c of lineCells(state.drag.last, cell).slice(1)) applyAt(c.x, c.y, state.drag.button, false);
@@ -363,6 +427,11 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 canvas.addEventListener('pointerup', (e) => {
+  if (state.framing?.a) {
+    const { a, b } = state.framing;
+    state.framing = { a: null, b: null };
+    openDesign({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
+  }
   if (state.drag?.popup && !state.drag.moved) openPopup(state.drag.popup);
   state.drag = null;
   state.pan = null;
@@ -400,6 +469,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'Escape') {
     if (!$('#modal').hidden) closeModal();
     else if (state.popup) closePopup();
+    else if (state.framing) toggleFraming();
     else selectHand(null);
     return;
   }
@@ -561,8 +631,9 @@ function render(time) {
     drawSections(sw, sh);
     drawGhost(ctx, view, time);
   }
+  if (state.framing) drawFrame(time);
   // マウスの下と、置く物の影
-  if (state.hover) {
+  if (state.hover && !state.framing) {
     const { x, y } = state.hover;
     const px = state.ox + x * cs;
     const py = state.oy + y * cs;
@@ -610,6 +681,7 @@ function drawHandArt(c, hand, x, y, s, mode = state.alchMode) {
   if (hand.kind === 'alch' && !TRIAL && mode === 'raw') drawReagent(c, hand.id, x, y, s, hand.dir);
   else if (hand.kind === 'alch') drawMachine(c, { m: hand.id, dir: hand.dir, st: 'idle', mode: 'aether' }, x, y, s, 0);
   else if (hand.kind === 'tool') drawTool(c, hand.id === 'feeder' ? { k: 'feeder', m: state.feedM, dir: hand.dir } : { k: hand.id, dir: hand.dir }, x, y, s);
+  else if (hand.kind === 'bp') drawBlueprint(c, state.g?.bps[hand.id], x, y, s);
   else if (hand.kind === 'item') {
     const ph = ITEMS[hand.id].phase;
     if (ph === 'liquid' || ph === 'gas' || ph === 'aether') drawItem(c, hand.id, x, y, s);
@@ -649,6 +721,7 @@ function renderTime() {
 // ---- 手持ち ----
 function selectHand(h) {
   if (h && state.hand && state.hand.kind === h.kind && state.hand.id === h.id) h = null;
+  state.framing = null;
   state.hand = h ? { ...h, dir: h.dir ?? 1 } : null;
   renderSlots();
   updateSide(true);
@@ -657,14 +730,32 @@ function selectHand(h) {
 function nameOf(kind, id) {
   if (kind === 'alch') return ALCH[id].short;
   if (kind === 'tool') return TOOLS[id].name;
+  if (kind === 'bp') return state.g?.bps[id]?.name ?? '図面';
   return ITEMS[id].name;
 }
 
 function renderSlots() {
-  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === state.tab);
+  for (const b of document.querySelectorAll('#tabs button')) {
+    b.classList.toggle('on', b.dataset.tab === state.tab);
+    if (b.dataset.tab === 'bp') b.hidden = TRIAL || !state.g?.flags.blueprint;
+  }
   renderModes();
   const box = $('#slots');
   box.replaceChildren();
+  // 図面のタブの初めは図面の机（盤の上を囲んで図面を作る）
+  if (state.tab === 'bp' && !TRIAL) {
+    const b = document.createElement('button');
+    b.className = 'slot desk-slot';
+    b.classList.toggle('on', !!state.framing);
+    b.append(slotCanvas(44, (g, s) => drawDesignDesk(g, 0, 0, s)));
+    b.append(el('span', '', '図面の机'));
+    b.title = '盤の上をドラッグで囲んで、図面を作る';
+    b.addEventListener('click', () => {
+      initAudio();
+      toggleFraming();
+    });
+    box.append(b);
+  }
   tabList(state.tab).forEach((id, n) => {
     const b = document.createElement('button');
     b.className = 'slot';
@@ -728,7 +819,7 @@ function updateSide(force) {
   const c = h ? w.c[i] : null;
   const f = h ? w.f[i] : null;
   const near = h ? aroundAether(i) : null;
-  const sig = JSON.stringify([h, c && { id: c.id, re: c.re, amt: c.amt }, f && { k: f.k, m: f.m, st: f.st, dir: f.dir, out: f.out }, near, state.hand, state.feedM]);
+  const sig = JSON.stringify([h, c && { id: c.id, re: c.re, amt: c.amt }, f && { k: f.k, m: f.m, st: f.st, dir: f.dir, out: f.out, id: f.id, inb: f.inb, outb: f.outb }, near, state.hand, state.feedM, !!state.framing]);
   if (!force && sig === sideSig) return;
   sideSig = sig;
   const box = $('#under');
@@ -744,7 +835,8 @@ function updateSide(force) {
   }
   const hb = $('#handinfo');
   hb.replaceChildren();
-  if (!state.hand) hb.append(p('muted', '下の手持ちから選ぶと、ここに説明が出る'));
+  if (state.framing) hb.append(card((g, s) => drawDesignDesk(g, 0, 0, s), '図面の机', [`盤の上をドラッグで囲む。${BP_MAX}×${BP_MAX} まで`, '囲んだ仕掛けを測って、1マスの図面マスにする', '右か Esc でやめる']));
+  else if (!state.hand) hb.append(p('muted', '下の手持ちから選ぶと、ここに説明が出る'));
   else hb.append(handCard(state.hand));
 }
 
@@ -891,6 +983,12 @@ function stateChip(st) {
 function fixtureCard(f, near) {
   if (f.rock) return sectionCard();
   if (f.t === 'wall') return card((g, s) => drawTool(g, 'wall', 0, 0, s), '壁', [TOOL_TEXT.wall]);
+  if (f.t === 'bp') {
+    const d = state.world.bps?.[f.id];
+    const lines = d ? cellLines(state.g, f, d) : [p('muted', '知らない図面')];
+    lines.push('右で外すと、中身と紙が戻る');
+    return card((g, s) => drawBlueprint(g, d, 0, 0, s), `${d?.name ?? ''}の図面マス`, lines, [stateChip(f.st ?? 'idle')]);
+  }
   if (f.t === 'alc') {
     const a = ALCH[f.m];
     const lines = [`付与：${ALCH_TEXT[f.m].on}`, needLine(f, near)];
@@ -956,6 +1054,21 @@ function handCard(h) {
     lines.push(`付与して置く：${ALCH_TEXT[h.id].on}`);
     lines.push(`素で落とす：${ALCH_TEXT[h.id].raw}`);
     chips.push(attrChip(ALCH[h.id].attr));
+  } else if (h.kind === 'bp') {
+    const d = state.g.bps[h.id];
+    if (d) {
+      lines.push(...handLines(state.g, d));
+      const del = el('button', 'btn small', 'この図面を捨てる');
+      del.title = '盤に置いていない図面だけ捨てられる';
+      del.addEventListener('click', () => {
+        if (!dropBlueprint(ui, h.id)) return;
+        sfx.remove();
+        state.hand = null;
+        renderSlots();
+        updateSide(true);
+      });
+      lines.push(del);
+    }
   } else if (h.kind === 'tool') {
     lines.push(TOOL_TEXT[h.id]);
     if (h.id === 'feeder') lines.push(`落とす素：${ALCH[state.feedM].name}`);
@@ -1126,6 +1239,7 @@ function glossaryWindow() {
       else if (ic.kind === 'reagent') drawReagent(g, ic.id, 0, 0, s);
       else if (ic.kind === 'item') drawItem(g, ic.id, 0, 0, s);
       else if (ic.kind === 'tool') drawTool(g, { k: ic.id, dir: 1 }, 0, 0, s);
+      else if (ic.kind === 'bp') drawBlueprint(g, { ports: [{ side: 'up', kind: 'in', item: 'sand' }, { side: 'down', kind: 'out', item: 'pane', amt: 1 }] }, 0, 0, s);
       else if (ic.kind === 'attr') {
         g.fillStyle = ATTRS.water.color;
         drawMark(g, 'water', s / 2, s / 2, s * 0.36);
@@ -1266,6 +1380,19 @@ const ui = {
   },
   openModal: (t, b) => openModal(t, b),
   closeModal: () => closeModal(),
+  toast: (t, kind) => toast(t, kind),
+  sfx,
+  trial: false,
+  onBlueprint(id) {
+    sfx.research();
+    state.framing = null;
+    state.tab = 'bp';
+    state.hand = { kind: 'bp', id, dir: 1 };
+    toast(`図面「${state.g.bps[id].name}」ができた。置くたびに紙を1つ使う`);
+    renderSlots();
+    updateSide(true);
+    saveNow();
+  },
   onBuySection(sx, sy) {
     sfx.open();
     toast(`区画を開いた（−${sectionCost(sx, sy).coins} 銀）`);
@@ -1316,6 +1443,8 @@ function onResearch(id) {
   if (r.reward.agent) chips.push(el('b', 'violet', `付与剤 ＋${r.reward.agent}`));
   for (const m of r.unlock.alch ?? []) chips.push(el('b', '', `開いた：${ALCH[m].short}`));
   for (const k of r.unlock.tool ?? []) chips.push(el('b', '', `開いた：${TOOLS[k].name}`));
+  if ((r.unlock.flags ?? []).includes('blueprint')) chips.push(el('b', '', '開いた：図面の机'));
+  for (const [id, n] of Object.entries(r.reward.mats ?? {})) chips.push(el('b', '', `${ITEMS[id].name} ＋${n}`));
   toast(`研究「${r.name}」済`, 'big', chips);
   renderSlots();
   saveNow();
@@ -1436,6 +1565,11 @@ function researchLine() {
 // 手持ちの札の右下：本編の数と値段
 function slotTag(kind, id) {
   const g = state.g;
+  if (kind === 'bp') {
+    const d = g.bps[id];
+    const q = d?.ports.filter((e) => e.kind === 'out').sort((a, b) => perMinute(b) - perMinute(a))[0];
+    return q ? { cls: 'have', text: fmtRate(perMinute(q)) } : null;
+  }
   if (kind === 'alch') {
     if (state.alchMode === 'raw') return { cls: 'price', text: `${ALCH[id].price}銀` };
     if (!g.flags.enchant) return { cls: 'lock', text: '2章' };
@@ -1517,6 +1651,7 @@ function setupMode() {
       return state.g;
     },
     select: selectFromGoal,
+    design: (rect, ports) => openDesign(rect, ports),
     changed() {
       state.slotsDirty = true;
       updateSide(true);
@@ -1555,6 +1690,7 @@ function buildTop() {
     alch: (g, s) => drawReagent(g, 'undine', 0, 0, s),
     tool: (g, s) => drawTool(g, 'wall', 0, 0, s),
     item: (g, s) => drawItem(g, 'water', 0, 0, s),
+    bp: (g, s) => drawBlueprint(g, null, 0, 0, s),
   };
   for (const b of document.querySelectorAll('#tabs button[data-tab]')) {
     b.prepend(slotCanvas(18, tabArt[b.dataset.tab]));

@@ -6,6 +6,7 @@
 
 import { ALCH, FLUID_FULL, ITEMS } from './data.js';
 import { createWorld, idx, makeTool } from './world.js';
+import { mainOutput, measure, totalCost } from './blueprint.js';
 import { step } from './sim.js';
 import {
   CHAPTERS,
@@ -43,11 +44,14 @@ export function createGame(opts = {}) {
     flags: {},
     inv: { 'tool:desk': 1 },
     agent: 0,
+    bps: {}, // 図面（id → 図面）
+    mats: {}, // 外して戻った素材（図面マスの紙・刻印の金箔）
     rec: { ticks: 0, laps: { 1: 0 }, bestRate: 0, research: 0, earnedAt: [] },
     journal: 1, // まだ見せていない研究日誌の章（0 なら無し）
     subsidyAt: -Infinity,
     done: false,
   };
+  w.bps = g.bps;
   for (const [sx, sy] of START_SECTIONS) openSection(g, sx, sy);
   applyUnlock(g, CHAPTERS[0].start);
   setResearch(g);
@@ -75,6 +79,7 @@ export function unlockedList(g, kind) {
   return order.filter((id) => g.unlocked[kind].includes(id));
 }
 export function isUnlocked(g, kind, id) {
+  if (kind === 'bp') return !!g.flags.blueprint && !!g.bps[id];
   return g.unlocked[kind].includes(id);
 }
 // まだ開いていない物を開く研究（店と手持ちで「どの研究で開くか」を見せる）
@@ -103,6 +108,7 @@ function completeResearch(g) {
   applyUnlock(g, r.unlock);
   w.coins += r.reward.coins ?? 0;
   g.agent += r.reward.agent ?? 0;
+  for (const [id, n] of Object.entries(r.reward.mats ?? {})) g.mats[id] = (g.mats[id] ?? 0) + n;
   g.rec.research += 1;
   w.events.push({ t: 'research', id: r.id });
   g.ri += 1;
@@ -195,6 +201,15 @@ export function storedCount(g, id) {
   for (const f of stores(g)) n += fluid ? Math.floor((f.stock[id] ?? 0) / FLUID_FULL) : (f.stock[id] ?? 0);
   return n;
 }
+// 手元（外して戻った分）と倉庫の数
+export function matCount(g, id) {
+  return (g.mats[id] ?? 0) + storedCount(g, id);
+}
+function takeMat(g, id, n) {
+  const a = Math.min(n, g.mats[id] ?? 0);
+  g.mats[id] = (g.mats[id] ?? 0) - a;
+  return takeFromStores(g, id, n - a);
+}
 function takeFromStores(g, id, n) {
   const unit = ITEMS[id].phase === 'solid' || ITEMS[id].phase === 'powder' ? 1 : FLUID_FULL;
   for (const f of stores(g)) {
@@ -220,7 +235,38 @@ export function priceOf(kind, id) {
   return kind === 'alch' ? ALCH[id].price : TOOL_PRICE[id] ?? 0;
 }
 
-// hand：{ kind: 'alch'|'tool', id, dir, mode: 'raw'|'aether', feedM }
+// ---- 図面 ----
+// 測って、図面として残す。返す物：測った結果（ok なら id つき）
+export function makeBlueprint(g, layout, ports, name = null, id = null) {
+  const r = measure(layout, ports, g.bps);
+  if (!r.ok) return r;
+  // 名前と id は主に出す物から（ガラス板・ガラス板2…、id は 板・板2…）
+  const main = mainOutput(r);
+  let n = 1;
+  if (!id) {
+    id = ITEMS[main].token;
+    while (g.bps[id]) id = ITEMS[main].token + ++n;
+  }
+  g.bps[id] = { ...r, id, name: name ?? (n > 1 ? `${ITEMS[main].name}${n}` : ITEMS[main].name) };
+  return g.bps[id];
+}
+export function deleteBlueprint(g, id) {
+  // 置いてある図面マス・ほかの図面の中にあれば消せない
+  if (g.world.f.some((f) => f?.t === 'bp' && f.id === id)) return { ok: false, why: 'placed' };
+  if (Object.values(g.bps).some((d) => d.cost.bp[id])) return { ok: false, why: 'nested' };
+  delete g.bps[id];
+  return { ok: true };
+}
+// 図面マスを置くのに足りない物。返す物：{ coins（買う銀）, agent, paper, leaf }
+export function bpNeeds(g, id) {
+  const t = totalCost(g.bps, id);
+  let coins = 0;
+  for (const [m, n] of Object.entries(t.alch)) coins += Math.max(0, n - invCount(g, 'alch', m)) * ALCH[m].price;
+  for (const [k, n] of Object.entries(t.tool)) coins += Math.max(0, n - invCount(g, 'tool', k)) * (TOOL_PRICE[k] ?? 0);
+  return { coins, agent: t.agent, paper: t.paper, leaf: t.leaf, total: t };
+}
+
+// hand：{ kind: 'alch'|'tool'|'bp', id, dir, mode: 'raw'|'aether', feedM }
 // 返す物：{ ok, why, coins（払う銀）, agent（使う付与剤）}
 // why：'rock' 開いていない / 'full' ふさがっている / 'coins' 銀が足りない / 'agent' 付与剤が無い / 'enchant' 付与はまだ / 'locked'
 export function placeCheck(g, x, y, hand) {
@@ -230,6 +276,15 @@ export function placeCheck(g, x, y, hand) {
   if (w.f[i]?.rock) return { ok: false, why: 'rock' };
   if (!isUnlocked(g, hand.kind, hand.id)) return { ok: false, why: 'locked' };
   const c = w.c[i];
+  if (hand.kind === 'bp') {
+    if (w.f[i] || (c && c.amt === undefined)) return { ok: false, why: 'full' };
+    const nd = bpNeeds(g, hand.id);
+    if (w.coins < nd.coins) return { ok: false, why: 'coins', coins: nd.coins };
+    if (agentCount(g) < nd.agent) return { ok: false, why: 'agent', coins: nd.coins, agent: nd.agent };
+    if (matCount(g, 'paper') < nd.paper) return { ok: false, why: 'paper', coins: nd.coins, agent: nd.agent };
+    if (nd.leaf && matCount(g, 'leaf') < nd.leaf) return { ok: false, why: 'leaf', coins: nd.coins, agent: nd.agent };
+    return { ok: true, coins: nd.coins, agent: nd.agent };
+  }
   const airy = !c || (c.amt !== undefined && (ITEMS[c.id]?.phase === 'gas' || ITEMS[c.id]?.phase === 'aether'));
   if (hand.kind === 'alch' && hand.mode === 'raw') {
     if (w.f[i] || !airy) return { ok: false, why: 'full' };
@@ -263,6 +318,20 @@ export function placeAt(g, x, y, hand) {
   if (hand.kind === 'alch' && hand.mode === 'raw') {
     w.c[i] = { re: hand.id, dir: hand.dir ?? 1 };
     w.events.push({ t: 'buy', m: hand.id, coins: chk.coins, i });
+    return chk;
+  }
+  if (hand.kind === 'bp') {
+    const t = totalCost(g.bps, hand.id);
+    for (const [m, n] of Object.entries(t.alch)) g.inv[key('alch', m)] = Math.max(0, invCount(g, 'alch', m) - n);
+    for (const [k, n] of Object.entries(t.tool)) g.inv[key('tool', k)] = Math.max(0, invCount(g, 'tool', k) - n);
+    for (let n = 0; n < t.agent; n++) {
+      if (g.agent > 0) g.agent -= 1;
+      else takeFromStores(g, 'aliquid', 1);
+    }
+    takeMat(g, 'paper', t.paper);
+    if (t.leaf) takeMat(g, 'leaf', t.leaf);
+    w.f[i] = { t: 'bp', id: hand.id, p: 0, inb: {}, outb: {}, st: 'idle' };
+    w.c[i] = null;
     return chk;
   }
   const k = key(hand.kind, hand.id);
@@ -308,6 +377,13 @@ export function removeAt(g, x, y) {
       g.agent += 1;
     } else if (f.t === 'tool') {
       g.inv[key('tool', f.k)] = (g.inv[key('tool', f.k)] ?? 0) + 1;
+    } else if (f.t === 'bp') {
+      const t = totalCost(g.bps, f.id);
+      for (const [m, n] of Object.entries(t.alch)) g.inv[key('alch', m)] = invCount(g, 'alch', m) + n;
+      for (const [k, n] of Object.entries(t.tool)) g.inv[key('tool', k)] = invCount(g, 'tool', k) + n;
+      g.agent += t.agent;
+      g.mats.paper = (g.mats.paper ?? 0) + t.paper;
+      if (t.leaf) g.mats.leaf = (g.mats.leaf ?? 0) + t.leaf;
     }
     w.f[i] = null;
   } else w.c[i] = null;
@@ -328,13 +404,16 @@ export function takeSubsidy(g) {
 // ---- 保存 ----
 export function saveGame(g) {
   const w = g.world;
-  const { events, ...rest } = w;
+  const { events, bps, ...rest } = w;
   return JSON.stringify({ ...g, subsidyAt: Number.isFinite(g.subsidyAt) ? g.subsidyAt : null, world: rest });
 }
 export function loadGame(text) {
   const d = JSON.parse(text);
   if (!d || d.v !== SAVE_VERSION || !d.world) return null;
   d.world.events = [];
+  d.bps = d.bps ?? {};
+  d.mats = d.mats ?? {};
+  d.world.bps = d.bps;
   d.subsidyAt = d.subsidyAt ?? -Infinity;
   return d;
 }

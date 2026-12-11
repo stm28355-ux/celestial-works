@@ -60,18 +60,33 @@ function noteMade(w, id, n = 1) {
 
 // ---- 受け取る道具 ----
 // 受け取れるか（中身は変えない）
-function accepts(w, j, c) {
+// 受け取る物（道具と図面マス）
+const rcv = (f) => !!f && (f.t === 'tool' || f.t === 'bp');
+// 動いてきた向きから、入る面（右へ動いてきた物は左の面から入る）
+const sideFrom = (dir) => (dir > 0 ? 'left' : 'right');
+function accepts(w, j, c, side = 'up') {
   const f = w.f[j];
-  if (!f || f.t !== 'tool' || !c || c.re) return false;
+  if (!f || !c || c.re) return false;
+  if (f.t === 'bp') return bpRoom(w, f, c.id, side) > 0;
+  if (f.t !== 'tool') return false;
+  if (f.k === 'port') return !f.item || c.id === f.item;
   if (f.k === 'sell' || f.k === 'store') return true;
   if (f.k === 'desk') return (w.research.needs[c.id] ?? 0) - (w.research.got[c.id] ?? 0) > 0;
   if (f.k === 'skylight') return c.id === 'seed';
   return false;
 }
-function receive(w, j, c) {
-  if (!accepts(w, j, c)) return false;
+function receive(w, j, c, side = 'up') {
+  if (!accepts(w, j, c, side)) return false;
   const f = w.f[j];
   const fluid = c.amt !== undefined;
+  if (f.t === 'bp') {
+    f.inb[side] = (f.inb[side] ?? 0) + (fluid ? c.amt : 1);
+    return true;
+  }
+  if (f.k === 'port') {
+    countPort(w, f.side, c.id, fluid ? c.amt : 1);
+    return true;
+  }
   if (f.k === 'sell') {
     if (fluid) {
       f.fl[c.id] = (f.fl[c.id] ?? 0) + c.amt;
@@ -222,7 +237,13 @@ function drawAether(w, i, cost, keep = null) {
   }
   const ns = aetherReach(w, i);
   const sum = ns.reduce((s, n) => s + w.c[n].amt, 0);
-  if (sum < cost * AE) return false;
+  if (sum < cost * AE) {
+    // 図面を測る小さな盤：足りない分は外から来たことにして数える
+    if (w.extAether === undefined) return false;
+    w.extAether += cost;
+    w.stats.aetherUsed += cost;
+    return true;
+  }
   let need = cost * AE;
   // 残したいマスは後。ほかは近いマスから、同じ近さなら濃いマスから
   const kept = (n) => (keep && keep.has(n) ? 1 : 0);
@@ -423,7 +444,7 @@ function launch(w, m, dir) {
   const c = w.c[m];
   c.vx = dir;
   const j = m + dir;
-  if (w.f[j]?.t === 'tool' && receive(w, j, c)) {
+  if (rcv(w.f[j]) && receive(w, j, c, sideFrom(dir))) {
     w.c[m] = null;
     return;
   }
@@ -436,7 +457,7 @@ function canSlide(w, m, dir) {
   const x = m % w.W;
   if (x + dir < 0 || x + dir >= w.W) return false;
   const nxt = m + dir;
-  if (accepts(w, nxt, w.c[m])) return true;
+  if (accepts(w, nxt, w.c[m], sideFrom(dir))) return true;
   return !w.f[nxt] && !isSolidLike(w.c[nxt]);
 }
 // 列のどれか1つでも上げられるか
@@ -445,7 +466,7 @@ function canLift(w, cells) {
     const c = w.c[cells[k]];
     if (!isSolidLike(c) || c.att === w.tick) continue;
     const t = w.c[cells[k + 1]];
-    if (!t || (isAiry(t) && airyPlan(w, cells[k + 1]))) return true;
+    if (!t || (isAiry(t) && airyPlan(w, cells[k + 1])) || isLiquid(t)) return true;
   }
   return false;
 }
@@ -469,6 +490,16 @@ function lift(w, cells) {
     const c = w.c[p];
     if (!isSolidLike(c) || c.att === w.tick) continue;
     const t = w.c[q];
+    // 上が液体なら入れ替わって上がる（固体が液体の中を沈むのと逆向き）
+    if (t && isLiquid(t) && !t.re) {
+      w.c[q] = c;
+      w.c[p] = t;
+      t.mv = w.tick;
+      c.mv = w.tick;
+      c.vx = 0;
+      moved = true;
+      continue;
+    }
     if (t && !isAiry(t)) continue;
     if (t && !pushAiry(w, q)) continue;
     w.c[q] = c;
@@ -483,7 +514,7 @@ function lift(w, cells) {
 // つる：茎の列のいちばん上の上のマス
 // 茎の伸びる先が、茎を受け取る道具（売り口・倉庫・研究机）か
 function stemInto(w, k) {
-  return k >= 0 && w.f[k]?.t === 'tool' && accepts(w, k, { id: 'stem' });
+  return k >= 0 && rcv(w.f[k]) && accepts(w, k, { id: 'stem' }, 'down');
 }
 function vineTop(w, i) {
   let k = i - w.W;
@@ -777,7 +808,7 @@ function beatPhase(w, held) {
         if (stemInto(w, k)) {
           // 伸びた茎は上の道具へ入る（売り口なら売れる）
           noteMade(w, 'stem');
-          receive(w, k, { id: 'stem' });
+          receive(w, k, { id: 'stem' }, 'down');
           continue;
         }
         if (!placeStem(w, k)) break;
@@ -954,7 +985,7 @@ function fallPhase(w, held) {
         continue;
       }
       const fj = w.f[j];
-      if (fj && fj.t === 'tool') {
+      if (rcv(fj)) {
         if (receive(w, j, c)) {
           w.c[i] = null;
           continue;
@@ -972,7 +1003,7 @@ function fallPhase(w, held) {
           if (w.f[side] || isSolidLike(w.c[side])) continue;
           if (enterSolid(w, i, j + dx)) break;
           // 斜め下の受け取る道具（売り口・倉庫など）にも入る
-          if (w.f[j + dx]?.t === 'tool' && receive(w, j + dx, c)) {
+          if (rcv(w.f[j + dx]) && receive(w, j + dx, c)) {
             w.c[i] = null;
             break;
           }
@@ -1006,7 +1037,7 @@ function slidePhase(w, held) {
           continue;
         }
         const j = i + dir;
-        if (w.f[j]?.t === 'tool' && receive(w, j, c)) {
+        if (rcv(w.f[j]) && receive(w, j, c, sideFrom(dir))) {
           w.c[i] = null;
           continue;
         }
@@ -1093,7 +1124,7 @@ function flowPhase(w) {
               continue;
             }
           }
-        } else if (w.f[j].t === 'tool' && receive(w, j, c)) {
+        } else if (rcv(w.f[j]) && receive(w, j, c)) {
           w.c[i] = null;
           continue;
         }
@@ -1206,7 +1237,7 @@ function gasPhase(w) {
               continue;
             }
           }
-        } else if (w.f[j].t === 'tool' && receive(w, j, c)) {
+        } else if (rcv(w.f[j]) && receive(w, j, c, 'down')) {
           w.c[i] = null;
           continue;
         }
@@ -1319,8 +1350,179 @@ export function step(w) {
   pressPhase(w);
   gasPhase(w);
   if (beat) toolPhase(w);
+  bpPhase(w, beat);
+  if (w.ports) portPhase(w);
   w.tick += 1;
   return w.events;
+}
+
+// ---- 図面マス（docs/decisions.md 5b） ----
+// 図面マスは、測った割合で入口の物を取り込み、出口へ出す。
+// 入口：その向きの隣のマスにある決まった素材を取り込む（止まっている物も）。上の倉庫は直に渡せる。
+// 出口：その向きの隣へ、1刻みに1つ出す（隣が受け取る道具・図面マスなら渡す）。
+// 作る：拍ごとに、測った割合（M 拍で in・out・エーテル・銀）の1拍分。入口が足りない・出口がつまる・エーテル切れ・銀が足りないと止まる
+const SIDE_D = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
+const OPP = { up: 'down', down: 'up', left: 'right', right: 'left' };
+export function sideCell(w, i, side) {
+  const x = i % w.W;
+  const y = (i - x) / w.W;
+  const [dx, dy] = SIDE_D[side];
+  const nx = x + dx;
+  const ny = y + dy;
+  if (nx < 0 || ny < 0 || nx >= w.W || ny >= w.H) return -1;
+  return ny * w.W + nx;
+}
+export function unitOf(id) {
+  const ph = ITEMS[id].phase;
+  if (ph === 'aether') return AE * FLUID_FULL;
+  return ph === 'solid' || ph === 'powder' ? 1 : FLUID_FULL;
+}
+// 入口・出口のためておける量（液体は量、エーテルは細かい単位）
+function inCap(d, port) {
+  const u = unitOf(port.item);
+  return Math.max(2 * Math.ceil(port.amt / d.M), u) + u;
+}
+function outCap(d, port) {
+  const u = unitOf(port.item);
+  return 2 * u + Math.ceil(port.amt / d.M);
+}
+// side から来た item をあといくつ受け取れるか
+function bpRoom(w, f, id, side) {
+  const d = w.bps?.[f.id];
+  const port = d?.ports.find((q) => q.kind === 'in' && q.side === side && q.item === id);
+  if (!port) return 0;
+  return inCap(d, port) - (f.inb[side] ?? 0);
+}
+const stepOf = (tot, p, M) => Math.floor(((p + 1) * tot) / M) - Math.floor((p * tot) / M);
+
+function bpAbsorb(w, i, f, d) {
+  for (const port of d.ports) {
+    if (port.kind !== 'in') continue;
+    const n = sideCell(w, i, port.side);
+    if (n < 0) continue;
+    const nf = w.f[n];
+    if (nf && !(nf.t === 'tool' && nf.k === 'grate')) continue;
+    const c = w.c[n];
+    if (!c || c.re || c.id !== port.item || c.att === w.tick) continue;
+    const room = inCap(d, port) - (f.inb[port.side] ?? 0);
+    if (room <= 0) continue;
+    if (c.amt === undefined) {
+      w.c[n] = null;
+      f.inb[port.side] = (f.inb[port.side] ?? 0) + 1;
+    } else {
+      const a = Math.min(room, c.amt);
+      c.amt -= a;
+      f.inb[port.side] = (f.inb[port.side] ?? 0) + a;
+      if (c.amt <= 0) w.c[n] = null;
+    }
+  }
+}
+// 出口から1つ出す。出せたら true
+function bpEmit(w, i, f, port) {
+  const have = f.outb[port.side] ?? 0;
+  if (have <= 0) return true;
+  const n = sideCell(w, i, port.side);
+  if (n < 0) return false;
+  const id = port.item;
+  const ph = ITEMS[id].phase;
+  const nf = w.f[n];
+  if (nf && !(nf.t === 'tool' && nf.k === 'grate' && ph !== 'solid' && ph !== 'powder')) {
+    // 受け取る道具・図面マスへ渡す
+    const unit = Math.min(have, unitOf(id));
+    const c = ph === 'solid' || ph === 'powder' ? { id } : { id, amt: ph === 'aether' ? unit : unit };
+    if ((nf.t === 'tool' || nf.t === 'bp') && accepts(w, n, c, OPP[port.side]) && receive(w, n, c, OPP[port.side])) {
+      f.outb[port.side] = have - (c.amt ?? 1);
+      return true;
+    }
+    return false;
+  }
+  const t = w.c[n];
+  if (ph === 'solid' || ph === 'powder') {
+    if (t && !isAiry(t)) return false;
+    if (t && !pushAiry(w, n)) return false;
+    w.c[n] = { id, mv: w.tick };
+    f.outb[port.side] = have - 1;
+    return true;
+  }
+  const cap = ph === 'aether' ? AETHER_MAX : FLUID_FULL;
+  if (!t) {
+    const a = Math.min(have, cap);
+    w.c[n] = { id, amt: a, mv: w.tick };
+    f.outb[port.side] = have - a;
+    return true;
+  }
+  if (t.id === id && t.amt < cap) {
+    const a = Math.min(have, cap - t.amt);
+    t.amt += a;
+    f.outb[port.side] = have - a;
+    return true;
+  }
+  if (ph === 'liquid' && isAiry(t) && pushAiry(w, n)) {
+    const a = Math.min(have, cap);
+    w.c[n] = { id, amt: a, mv: w.tick };
+    f.outb[port.side] = have - a;
+    return true;
+  }
+  return false;
+}
+function bpPhase(w, beat) {
+  if (!w.bps) return;
+  for (let i = 0; i < w.f.length; i++) {
+    const f = w.f[i];
+    if (!f || f.t !== 'bp') continue;
+    const d = w.bps[f.id];
+    if (!d) continue;
+    bpAbsorb(w, i, f, d);
+    let blocked = false;
+    for (const port of d.ports) if (port.kind === 'out' && !bpEmit(w, i, f, port)) blocked = true;
+    if (!beat) continue;
+    const p = f.p;
+    const M = d.M;
+    let st = 'work';
+    for (const port of d.ports) {
+      const need = stepOf(port.amt, p, M);
+      if (port.kind === 'in' && (f.inb[port.side] ?? 0) < need) st = 'idle';
+      if (port.kind === 'out' && (f.outb[port.side] ?? 0) + need > outCap(d, port)) st = 'jam';
+    }
+    const coins = stepOf(d.coins, p, M);
+    if (st === 'work' && coins < 0 && w.coins < -coins) st = 'nosilver';
+    const a = stepOf(d.aether, p, M);
+    if (st === 'work' && a > 0 && !drawAether(w, i, a)) st = 'starve';
+    f.st = st === 'idle' && blocked ? 'jam' : st;
+    if (st !== 'work') continue;
+    for (const port of d.ports) {
+      const k = stepOf(port.amt, p, M);
+      if (port.kind === 'in') f.inb[port.side] -= k;
+      else {
+        f.outb[port.side] = (f.outb[port.side] ?? 0) + k;
+        // 作った数（液体は量、エーテルは 1 単位）
+        if (port.item === 'aether') w.stats.aetherMade += k / AE;
+        else if (k) noteMade(w, port.item, k);
+      }
+    }
+    if (coins) {
+      w.coins += coins;
+      if (coins > 0) w.stats.earned += coins;
+      else w.stats.spent -= coins;
+    }
+    f.p = (p + 1) % M;
+    f.wt = w.tick;
+  }
+}
+// 図面を測る小さな盤の出口：内側の隣のマスにある決まった素材を取り込んで数える。
+// item が無い出口は何でも受け取って、物ごとに数える（出口の素材を決める前の下調べ）
+function countPort(w, side, id, n) {
+  const m = (w.portOut[side] ??= {});
+  m[id] = (m[id] ?? 0) + n;
+}
+function portPhase(w) {
+  for (const { i, side, item } of w.ports) {
+    const n = sideCell(w, i, OPP[side]);
+    const c = w.c[n];
+    if (!c || c.re || (item && c.id !== item)) continue;
+    countPort(w, side, c.id, c.amt ?? 1);
+    w.c[n] = null;
+  }
 }
 
 export function run(w, ticks) {

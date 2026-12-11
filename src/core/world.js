@@ -44,6 +44,7 @@ export const inside = (w, x, y) => x >= 0 && y >= 0 && x < w.W && y < w.H;
 //   *火 付与した錬金素材            @水鱗 刻印（属性＋錬金素材）
 //   売 机 格 倉 天   道具           坂> 坂<   仕:玉  仕:笛<（仕入れ口と落とす物）
 //   格水8 のように、格子のマスに液体を入れてもよい
+//   図1 図面マス（図面の名前）
 
 const ITEM_BY_TOKEN = new Map(Object.entries(ITEMS).map(([id, d]) => [d.token, id]));
 const ITEM_TOKENS = [...ITEM_BY_TOKEN.keys()].sort((a, b) => b.length - a.length);
@@ -116,6 +117,10 @@ export function parseCell(tok) {
     const { m, dir } = parseAlchToken(rest);
     return { f: makeTool('feeder', { m, dir }), c: null };
   }
+  // 図面マス：'図' ＋ 図面の名前（id）
+  if (tok.startsWith('図') && tok.length > 1) {
+    return { f: { t: 'bp', id: tok.slice(1), p: 0, inb: {}, outb: {}, st: 'idle' }, c: null };
+  }
   // 倉庫：'倉' か '倉:液'（出す物）
   if (tok.startsWith('倉:')) {
     const out = ITEM_BY_TOKEN.get(tok.slice(2));
@@ -181,6 +186,7 @@ export function contentToken(c) {
 export function cellToken(f, c) {
   if (!f) return c ? contentToken(c) : '.';
   if (f.t === 'wall') return '#';
+  if (f.t === 'bp') return '図' + f.id;
   if (f.t === 'alc') {
     if (f.mode === 'rune') return '@' + ATTRS[f.rune].name[0] + alchToken(f.m, f.dir, true);
     return '*' + alchToken(f.m, f.dir, true);

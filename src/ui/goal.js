@@ -7,9 +7,11 @@ import { idx } from '../core/world.js';
 import { CHAPTER_AIM, HINTS, dropOrder, ghostCheck } from '../core/tutorial.js';
 import { needChip } from './book.js';
 import { el, p, slotCanvas } from './dom.js';
-import { drawMachine, drawReagent, drawTool } from './draw.js';
+import { drawBlueprint, drawDesignDesk, drawMachine, drawReagent, drawTool } from './draw.js';
+import { GUIDES } from '../core/guides.js';
+import { parseFrame } from '../core/blueprint.js';
 
-// api：{ g, select(hand), changed(), toast(text, kind), sfx }
+// api：{ g, select(hand), design(rect, ports), changed(), toast(text, kind), sfx }
 const ITEM_ID = Object.fromEntries(Object.entries(ITEMS).map(([id, d]) => [d.token, id]));
 let api = null;
 const gs = { id: null, on: false, ptr: 0, check: null, sig: '', t: 0 };
@@ -48,6 +50,7 @@ export function goalTick(now, force = false) {
     c && c.groups.map((gr) => gr.left),
     c && c.clear,
     c && c.setouts.length,
+    Object.keys(g.bps ?? {}),
   ]);
   if (!force && sig === gs.sig) return;
   gs.sig = sig;
@@ -63,7 +66,15 @@ export function noteDrop(m) {
 }
 
 // ---- 名前と絵 ----
+// お手本の図面（見本の工房の枠・入口と出口）
+function guideBp(id) {
+  return GUIDES[gs.id]?.blueprints?.find((b) => b.id === id) ?? null;
+}
+function bpOf(id) {
+  return api.g.bps?.[id] ?? guideBp(id);
+}
 function pieceName(hand) {
+  if (hand.kind === 'bp') return `${bpOf(hand.id)?.name ?? ''}の図面マス`;
   if (hand.kind === 'tool') {
     if (hand.id === 'feeder' && hand.feedM) return `${ALCH[hand.feedM].short}の仕入れ口`;
     if (hand.id === 'store' && hand.out) return `${ITEMS[hand.out].name}を出す倉庫`;
@@ -76,7 +87,8 @@ function pieceName(hand) {
   return s;
 }
 function drawPiece(ctx, hand, x, y, s) {
-  if (hand.kind === 'tool') drawTool(ctx, hand.id === 'feeder' ? { k: 'feeder', m: hand.feedM, dir: hand.dir } : { k: hand.id, dir: hand.dir }, x, y, s);
+  if (hand.kind === 'bp') drawBlueprint(ctx, bpOf(hand.id), x, y, s);
+  else if (hand.kind === 'tool') drawTool(ctx, hand.id === 'feeder' ? { k: 'feeder', m: hand.feedM, dir: hand.dir } : { k: hand.id, dir: hand.dir }, x, y, s);
   else if (hand.mode === 'aether') drawMachine(ctx, { m: hand.id, dir: hand.dir ?? 1, st: 'idle', mode: 'aether' }, x, y, s, 0);
   else drawReagent(ctx, hand.id, x, y, s, hand.dir ?? 1);
 }
@@ -140,7 +152,9 @@ function stepsBox(c) {
     all.addEventListener('click', clearAll);
     box.append(stepRow((ctx, s) => crossArt(ctx, 0, 0, s), '見本と違う物を外す', c.clear, null, all));
   }
+  const bpGroups = c.groups.filter((gr) => gr.hand?.kind === 'bp');
   for (const gr of c.groups) {
+    if (gr.hand?.kind === 'bp') continue;
     const pick = () => api.select(gr.hand);
     let extra = null;
     if (gr.tok === '#' && gr.left) {
@@ -163,6 +177,8 @@ function stepsBox(c) {
   }
   const short = c.agentsNeeded - agentCount(g);
   if (short > 0) box.append(p('step-warn', `付与剤が ${short} 足りない。ほかで付与して置いた物を外すと、付与剤が戻る`));
+  // 図面マスのある見本は、図面マスより前の形ができたら落とす（燃料の畑を先に動かす）
+  const ready = bpGroups.length ? c.base : c.built;
   if (c.drops.length) {
     const order = dropOrder(c.drops);
     const row = el('div', 'step drops');
@@ -174,11 +190,29 @@ function stepsBox(c) {
       if (k < order.length - 1) b.append(el('span', 'arrow', '→'));
     });
     const what = c.boot ? `↓ の所に、この順に ${c.boot} 回落とす` : '↓ の所に、この順に落とす';
-    b.append(el('span', 'step-text', c.built ? what : `形ができたら、${what}`));
+    b.append(el('span', 'step-text', ready ? what : `形ができたら、${what}`));
     b.title = '押すと、次に落とす素を持つ';
     b.addEventListener('click', () => api.select({ kind: 'alch', id: order[gs.ptr % order.length], mode: 'raw', dir: 1 }));
     row.append(b);
     box.append(row);
+  }
+  for (const gr of bpGroups) {
+    const made = !!g.bps?.[gr.hand.id];
+    const bp = guideBp(gr.hand.id);
+    if (bp) {
+      const go = el('button', 'btn small gold', '枠を選ぶ');
+      go.title = '見本の工房を囲んだ図面の机を開く';
+      go.disabled = made;
+      go.addEventListener('click', () => {
+        const [ax, ay] = GUIDES[gs.id].at;
+        const rows = parseFrame(bp.layout);
+        const x0 = ax + bp.frame[0];
+        const y0 = ay + bp.frame[1];
+        api.design({ x0, y0, x1: x0 + rows[0].length - 1, y1: y0 + rows.length - 1 }, bp.ports.map((q) => ({ ...q })));
+      });
+      box.append(stepRow((ctx, sz) => drawDesignDesk(ctx, 0, 0, sz), `図面の机で、見本の${bp.name}の工房を図面にする`, made ? 0 : 1, null, made ? null : go));
+    }
+    box.append(stepRow((ctx, sz) => drawPiece(ctx, gr.hand, 0, 0, sz), `${pieceName(gr.hand)}を置く`, gr.left, made ? () => api.select(gr.hand) : null, null));
   }
   if (c.built) {
     const msg = c.boot
