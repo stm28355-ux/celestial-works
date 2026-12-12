@@ -369,7 +369,7 @@ const ELIXIR_PART = `
 
 // 空へ（上の区画）：種は錦の工房の燃料の畑の下で、盤のゼリーが核と錦を合わせて作る。合わせた所の下はエーテルの刻印の羽で、
 // 種（エーテルの物）だけを上へ運ぶ。羽は8マスまでなので、角笛が横へ押して隣の列の羽へ渡す（ジグザグ）。いちばん上の羽が天窓へ押し上げる。
-// 上の区画は列 1（x 16〜31）を下から4つ買う（銀 4330）。銀は錦の工房の研究机を売り口に替えて稼ぐ。
+// 上の区画は列 1（x 16〜31）を下から4つ買う（銀 10800）。銀は種の工房の研究机を売り口に替えて、星の種を売って稼ぐ。
 // 区画の品物（布・ガラス板・錦）と天窓のレンズは、前の章の工房を倉庫につないでためる
 const SHAFT_X = 21; // 縦の通り道の左の壁（x 21〜26 の6列）
 const SKY_SHAFT = {
@@ -819,7 +819,7 @@ export const GUIDES = {
     drops: [...BOOT.map((d) => ({ ...d, y: d.y + 32 })), ...BOOT.map((d) => ({ ...d, x: d.x + 16, y: d.y + 39 }))],
     blueprints: SEED_BPS.filter((b) => !['糸', '錦', '種'].includes(b.id)).concat([{ ...BP_THREAD }, { ...BP_BROCADE }]).map((b) => (b.frame ? { ...b, frame: [b.frame[0], b.frame[1] + 32] } : b)),
     prep: [
-      { use: 'brocade', sell: true, until: { coins: 6500 } },
+      { use: 'seed', sell: true, until: { coins: 14000 } },
       { use: 'agent', until: { aliquid: 16 } },
       { use: 'works4', until: { cloth: 12, lens: 4 } },
       { use: 'works', until: { pane: 16 } },
