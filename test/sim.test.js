@@ -577,3 +577,62 @@ test('つるの伸びる先が受け取る道具なら、茎はそこへ入る�
   assert.equal(w.coins, c0 + 2);
   assert.equal(w.stats.made.stem, 1);
 });
+
+test('羽は列のいちばん上の物を、真上の受け取る道具へ押し上げる。天窓は星の種だけを空へ上げる', () => {
+  const lay2 = (item) => `
+    # 天 # #
+    # . # #
+    # ${item} # #
+    # *羽 エ #
+    # # # #
+  `;
+  const w = fromLayout(lay2('種'));
+  run(w, 4 * 3);
+  assert.equal(w.stats.launched, 1);
+  assert.equal(at(w, 1, 1), null);
+  const w2 = fromLayout(lay2('茎'));
+  run(w2, 4 * 3);
+  assert.equal(w2.stats.launched ?? 0, 0);
+  assert.equal(at(w2, 1, 1)?.id, 'stem');
+});
+
+test('「空へ」の研究のあいだ、研究机は星の種を受け取らず、天窓に入った種を数える', () => {
+  const w = fromLayout(`
+    # 天 # 種 #
+    # . # . #
+    # 種 # 机 #
+    # *羽 エ # #
+    # # # # #
+  `);
+  w.research = { needs: { seed: 1 }, got: {}, via: 'sky' };
+  run(w, 4 * 3);
+  assert.equal(w.research.got.seed, 1);
+  assert.equal(at(w, 3, 1)?.id, 'seed'); // 研究机の上で止まる
+});
+
+test('刻印の羽は、その属性の物だけを昇らせる', () => {
+  const lay2 = (item) => `
+    # . # #
+    # . # #
+    # ${item} # #
+    # @エ羽 エ #
+    # # # #
+  `;
+  const w = fromLayout(lay2('種'));
+  run(w, 4 * 3);
+  assert.equal(at(w, 1, 0)?.id, 'seed');
+  const w2 = fromLayout(lay2('茎'));
+  run(w2, 4 * 3);
+  assert.equal(at(w2, 1, 2)?.id, 'stem');
+});
+
+test('角笛は、口の前の物の向こうのエーテルも使える', () => {
+  const w = fromLayout(`
+    # # # # # #
+    # *笛> 茎 . エ #
+    # # # # # #
+  `);
+  run(w, 4);
+  assert.notEqual(at(w, 2, 1)?.id, 'stem');
+  assert.notEqual(fx(w, 1, 1).st, 'starve');
+});

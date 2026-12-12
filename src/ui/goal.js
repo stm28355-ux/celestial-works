@@ -11,7 +11,7 @@ import { drawBlueprint, drawDesignDesk, drawMachine, drawReagent, drawTool } fro
 import { GUIDES } from '../core/guides.js';
 import { parseFrame } from '../core/blueprint.js';
 
-// api：{ g, select(hand), design(rect, ports), changed(), toast(text, kind), sfx }
+// api：{ g, select(hand), design(rect, ports), changed(), toast(text, kind), ending(), sfx }
 const ITEM_ID = Object.fromEntries(Object.entries(ITEMS).map(([id, d]) => [d.token, id]));
 let api = null;
 const gs = { id: null, on: false, ptr: 0, check: null, sig: '', t: 0 };
@@ -51,6 +51,7 @@ export function goalTick(now, force = false) {
     c && c.clear,
     c && c.setouts.length,
     Object.keys(g.bps ?? {}),
+    gs.id ? 0 : [g.world.stats.launched, g.rec.bestLaunchHour],
   ]);
   if (!force && sig === gs.sig) return;
   gs.sig = sig;
@@ -100,7 +101,19 @@ function render() {
   const g = api.g;
   const r = currentResearch(g);
   if (!r) {
-    box.append(p('muted', `この版の研究は全部済んだ。${LAST_CHAPTER_NOW + 1}章からは次の版で遊べる`));
+    if (LAST_CHAPTER_NOW < 6) {
+      box.append(p('muted', `この版の研究は全部済んだ。${LAST_CHAPTER_NOW + 1}章からは次の版で遊べる`));
+      return;
+    }
+    // クリアの後：工房は続く。星の種を上げ続けて、1時間の数を記録する
+    box.append(el('div', 'goal-ch', '研究は全部済んだ'));
+    box.append(p('goal-chaim', '工房はこのまま続く。星の種を天窓から上げ続けると、1時間に上げた数が記録に残る'));
+    const head = el('div', 'goal-head');
+    head.append(needChip('seed', `空へ ${g.world.stats.launched ?? 0}`), needChip('seed', `1時間の最高 ${g.rec.bestLaunchHour ?? 0}`));
+    box.append(head);
+    const again = el('button', 'btn small goal-toggle', '最後の場面をもう一度見る');
+    again.addEventListener('click', () => api.ending?.());
+    box.append(again);
     return;
   }
   const ch = CHAPTERS.find((c) => c.n === r.ch);

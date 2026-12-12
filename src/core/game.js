@@ -17,6 +17,7 @@ import {
   SEC_H,
   SEC_ROWS,
   SEC_W,
+  SKYLIGHT_COST,
   START_COINS,
   START_SECTIONS,
   TOOL_PRICE,
@@ -65,6 +66,8 @@ function skipTo(g, ch) {
   g.world.coins += 600 * (ch - 1);
   g.agent += 4 * (ch - 1);
   g.journal = g.ch;
+  // 4章の合わせる工房で買う右の区画（通しのお手本と同じ）
+  if (ch >= 5) for (const sy of [4, 5]) if (!g.open[sy * SEC_COLS + 2]) openSection(g, 2, sy);
 }
 
 // ---- 開く物 ----
@@ -95,7 +98,7 @@ export function currentResearch(g) {
 }
 function setResearch(g) {
   const r = currentResearch(g);
-  g.world.research = { needs: r ? { ...r.needs } : {}, got: {} };
+  g.world.research = { needs: r ? { ...r.needs } : {}, got: {}, via: r?.via ?? null };
 }
 export function researchDone(g) {
   const r = currentResearch(g);
@@ -115,6 +118,7 @@ function completeResearch(g) {
   const next = RESEARCH[g.ri];
   if (!next) {
     g.done = true;
+    g.rec.clearAt = g.rec.ticks;
     w.events.push({ t: 'end' });
   } else if (next.ch !== g.ch) {
     g.ch = next.ch;
@@ -133,6 +137,13 @@ export function gameStep(g) {
   step(w);
   g.rec.ticks += 1;
   while (researchDone(g)) completeResearch(g);
+  // 1時間に上げた星の種の最高（上げた刻みを1時間分だけ持つ）
+  if (w.events.some((ev) => ev.t === 'launch')) {
+    const a = (g.rec.launchAt ??= []);
+    for (const ev of w.events) if (ev.t === 'launch') a.push(g.rec.ticks);
+    while (a.length && a[0] <= g.rec.ticks - TICK_RATE * 3600) a.shift();
+    g.rec.bestLaunchHour = Math.max(g.rec.bestLaunchHour ?? 0, a.length);
+  }
   // 1分あたりの売上の最高（1秒ごとに記録し、60秒の差）
   if (g.rec.ticks % TICK_RATE === 0) {
     const a = g.rec.earnedAt;
@@ -174,7 +185,7 @@ export function sectionState(g, sx, sy) {
   const cost = sectionCost(sx, sy);
   if (cost.upper && !g.flags.upper) return 'later';
   if (g.world.coins < cost.coins) return 'poor';
-  for (const [id, n] of Object.entries(cost.items)) if (storedCount(g, id) < n) return 'poor';
+  for (const [id, n] of Object.entries(cost.items)) if (matCount(g, id) < n) return 'poor';
   return 'buy';
 }
 export function buySection(g, sx, sy) {
@@ -182,7 +193,7 @@ export function buySection(g, sx, sy) {
   const cost = sectionCost(sx, sy);
   g.world.coins -= cost.coins;
   g.world.stats.spent += cost.coins;
-  for (const [id, n] of Object.entries(cost.items)) takeFromStores(g, id, n);
+  for (const [id, n] of Object.entries(cost.items)) takeMat(g, id, n);
   openSection(g, sx, sy);
   g.world.events.push({ t: 'section', sx, sy });
   return true;
@@ -298,6 +309,12 @@ export function placeCheck(g, x, y, hand) {
   const solid = c && c.amt === undefined;
   if (solid) return { ok: false, why: 'full' };
   if (hand.kind === 'tool' && hand.id === 'feeder' && !isUnlocked(g, 'alch', hand.feedM)) return { ok: false, why: 'locked' };
+  if (hand.kind === 'tool' && hand.id === 'skylight') {
+    // 天窓：いちばん上の段だけ。星のレンズ4つと金箔4つ（外すと戻る）
+    if (sectionOf(x, y)[1] !== 0) return { ok: false, why: 'sky' };
+    if (matCount(g, 'lens') < SKYLIGHT_COST.lens) return { ok: false, why: 'lens' };
+    if (matCount(g, 'leaf') < SKYLIGHT_COST.leaf) return { ok: false, why: 'leaf' };
+  }
   const coins = invCount(g, hand.kind, hand.id) > 0 ? 0 : priceOf(hand.kind, hand.id);
   if (w.coins < coins) return { ok: false, why: 'coins', coins };
   let agent = 0;
@@ -352,6 +369,7 @@ export function placeAt(g, x, y, hand) {
     w.c[i] = null;
     return chk;
   }
+  if (hand.id === 'skylight') for (const [m, n] of Object.entries(SKYLIGHT_COST)) takeMat(g, m, n);
   if (hand.id === 'wall') w.f[i] = { t: 'wall' };
   else w.f[i] = makeTool(hand.id, hand.id === 'feeder' ? { m: hand.feedM, dir: hand.dir ?? 1 } : { dir: hand.dir ?? 1, out: hand.out ?? null });
   if (hand.id !== 'grate') w.c[i] = null;
@@ -385,7 +403,8 @@ export function removeAt(g, x, y) {
       g.agent += 1;
       if (f.mode === 'rune') g.mats.leaf = (g.mats.leaf ?? 0) + 1;
     } else if (f.t === 'tool') {
-      g.inv[key('tool', f.k)] = (g.inv[key('tool', f.k)] ?? 0) + 1;
+      if (f.k !== 'skylight') g.inv[key('tool', f.k)] = (g.inv[key('tool', f.k)] ?? 0) + 1;
+      if (f.k === 'skylight') for (const [m, n] of Object.entries(SKYLIGHT_COST)) g.mats[m] = (g.mats[m] ?? 0) + n;
     } else if (f.t === 'bp') {
       const t = totalCost(g.bps, f.id);
       for (const [m, n] of Object.entries(t.alch)) g.inv[key('alch', m)] = invCount(g, 'alch', m) + n;

@@ -157,6 +157,10 @@ p.ng { color: var(--ng); }
 .res-line.wrap { gap: 6px; }
 .gl.locked { opacity: .5; }
 .journal { border-left: 3px solid var(--accent); padding: 4px 12px; margin-bottom: 10px; font-size: 15px; }
+.ending-scene { display: block; width: 100%; max-width: 560px; aspect-ratio: 560 / 260; border-radius: 8px; margin: 0 auto 12px; }
+.end-recs { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+.end-rec { display: flex; flex-direction: column; gap: 2px; padding: 6px 14px; border-radius: 8px; background: rgba(155, 110, 240, 0.12); }
+.end-rec b { font-size: 18px; }
 #modal-body a { color: #c9b4ff; display: inline-block; margin-top: 10px; }
 
 /* 押す的は 32px 以上（U4）・印つき（U13） */

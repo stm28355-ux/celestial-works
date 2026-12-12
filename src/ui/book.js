@@ -5,6 +5,7 @@ import { CHAPTERS, LAST_CHAPTER_NOW, RESEARCH, sectionCost } from '../core/progr
 import { CHAPTER_AIM, HINTS } from '../core/tutorial.js';
 import { el, p, slotCanvas } from './dom.js';
 import { drawMachine, drawReagent, drawTool } from './draw.js';
+import { star } from './icons.js';
 import { fmtSilver } from './format.js';
 import { ALCH_TEXT, TOOL_TEXT } from './glossary.js';
 import { drawItem } from './items.js';
@@ -190,6 +191,9 @@ export function recordsWindow(ui) {
   line('済んだ研究', `${g.rec.research}`);
   line('売った銀の合計', fmtSilver(w.stats.earned));
   line('1分の売上の最高', `${fmtSilver(g.rec.bestRate)}/分`);
+  if (w.stats.launched) line('空へ上げた星の種', `${w.stats.launched}`);
+  if (g.rec.bestLaunchHour) line('1時間に上げた星の種の最高', `${g.rec.bestLaunchHour}`);
+  if (g.rec.clearAt !== undefined) line('最後の研究が済んだ時', fmtTime(g.rec.clearAt));
   for (const c of CHAPTERS) {
     const t = g.rec.laps[c.n];
     if (t !== undefined) line(`${c.n}章に入った時`, fmtTime(t));
@@ -225,6 +229,119 @@ export function journalWindow(ui, n) {
   go.addEventListener('click', () => researchBook(ui));
   out.push(go);
   ui.openModal(`研究日誌　${c.n}章 ${c.name}`, out);
+}
+
+// ---- 最後の場面：星の種が空へ昇り、新しい星が灯る ----
+const END_TEXT = [
+  '星の種が天窓を抜けて、夜空へ昇っていった。',
+  'しばらくして、空に新しい星が灯った。5つの系統を合わせた、この工房の星だ。',
+];
+// 夜空の決まった星（毎回同じ並び）
+const hash = (n) => {
+  const v = Math.sin(n * 12.9898) * 43758.5453;
+  return v - Math.floor(v);
+};
+const SKY_STARS = Array.from({ length: 56 }, (_, k) => [hash(k + 1), hash(k + 101) * 0.7, 0.6 + hash(k + 201)]);
+function drawEnding(c, W, H, k, t) {
+  const sky = c.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#070b24');
+  sky.addColorStop(0.7, '#1c1850');
+  sky.addColorStop(1, '#3a2a62');
+  c.fillStyle = sky;
+  c.fillRect(0, 0, W, H);
+  for (const [x, y, r] of SKY_STARS) {
+    c.globalAlpha = 0.45 + 0.35 * Math.sin(t * 2 + x * 40);
+    c.fillStyle = '#dfe6ff';
+    c.fillRect(x * W, y * H, r * 1.6, r * 1.6);
+  }
+  c.globalAlpha = 1;
+  // 工房：岩の丘と、上に天窓のある建物
+  const base = H * 0.82;
+  c.fillStyle = '#120f22';
+  c.beginPath();
+  c.moveTo(0, H);
+  c.lineTo(0, base + 10);
+  c.quadraticCurveTo(W * 0.25, base - 6, W * 0.42, base);
+  c.lineTo(W * 0.42, base - H * 0.2);
+  c.lineTo(W * 0.5, base - H * 0.27);
+  c.lineTo(W * 0.58, base - H * 0.2);
+  c.lineTo(W * 0.58, base);
+  c.quadraticCurveTo(W * 0.78, base - 8, W, base + 6);
+  c.lineTo(W, H);
+  c.closePath();
+  c.fill();
+  // 窓の明かり
+  c.fillStyle = '#f2cf4e';
+  for (const [x, y] of [[0.45, 0.1], [0.53, 0.1], [0.45, 0.04], [0.53, 0.04]]) c.fillRect(W * x, base - H * y - 6, 6, 6);
+  // 天窓
+  const sx = W * 0.5;
+  const sy = base - H * 0.27;
+  c.fillStyle = '#9b6ef0';
+  c.fillRect(sx - 7, sy - 3, 14, 5);
+  // 昇る星（k：0→1）と、尾
+  const e = 1 - (1 - Math.min(1, k)) ** 3;
+  const y = sy - e * (sy - H * 0.18);
+  const tail = c.createLinearGradient(sx, sy, sx, y);
+  tail.addColorStop(0, 'rgba(155,110,240,0)');
+  tail.addColorStop(1, 'rgba(201,180,255,0.7)');
+  c.strokeStyle = tail;
+  c.lineWidth = 4;
+  c.beginPath();
+  c.moveTo(sx, sy);
+  c.lineTo(sx, y);
+  c.stroke();
+  const glow = 14 + (k >= 1 ? 6 * Math.sin(t * 3) : 0) + e * 18;
+  const gr = c.createRadialGradient(sx, y, 1, sx, y, glow * 2);
+  gr.addColorStop(0, 'rgba(255,248,220,0.95)');
+  gr.addColorStop(0.3, 'rgba(242,207,78,0.5)');
+  gr.addColorStop(1, 'rgba(155,110,240,0)');
+  c.fillStyle = gr;
+  c.beginPath();
+  c.arc(sx, y, glow * 2, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#fff6d0';
+  star(c, sx, y, 6 + e * 8);
+}
+export function endingWindow(ui) {
+  const { g } = ui;
+  const out = [];
+  const W = 560;
+  const H = 260;
+  const cv = document.createElement('canvas');
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr;
+  cv.height = H * dpr;
+  cv.className = 'ending-scene';
+  const c = cv.getContext('2d');
+  c.scale(dpr, dpr);
+  const t0 = performance.now();
+  const tick = (now) => {
+    if (!cv.isConnected && now - t0 > 100) return;
+    const t = (now - t0) / 1000;
+    drawEnding(c, W, H, t / 2.4, t);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  out.push(cv);
+  const box = el('div', 'journal');
+  for (const l of END_TEXT) box.append(p('', l));
+  out.push(box);
+  const rec = el('div', 'end-recs');
+  for (const [name, v] of [
+    ['かかった時間', fmtTime(g.rec.clearAt ?? g.rec.ticks)],
+    ['済んだ研究', `${g.rec.research}`],
+    ['売った銀', fmtSilver(g.world.stats.earned)],
+  ]) {
+    const d = el('div', 'end-rec');
+    d.append(el('span', 'muted', name), el('b', '', v));
+    rec.append(d);
+  }
+  out.push(rec);
+  out.push(p('muted', '工房はこのまま続く。星の種を上げ続けると、1時間に上げた数が記録に残る'));
+  const back = el('button', 'btn', '工房に戻る');
+  back.addEventListener('click', () => ui.closeModal());
+  out.push(back);
+  ui.openModal('新しい星', out);
 }
 
 // ---- 区画を開く ----

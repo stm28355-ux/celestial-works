@@ -101,6 +101,26 @@ test('刻印して置くには金箔の研究が済んでいて、付与剤1つ�
   assert.equal(g.agent, agent);
 });
 
+test('天窓はいちばん上の段にだけ置け、星のレンズ4つと金箔4つを使う。外すと戻る。上の区画は手元と倉庫の品物で買う', () => {
+  const g = createGame({ testCh: 6 });
+  const hand = { kind: 'tool', id: 'skylight', dir: 1 };
+  assert.equal(placeCheck(g, 3, 40, hand).why, 'sky');
+  g.world.coins = 99999;
+  g.mats = { cloth: 12, pane: 16, brocade: 4 };
+  for (const sy of [3, 2, 1, 0]) assert.ok(buySection(g, 0, sy), `区画 0,${sy}`);
+  assert.deepEqual(g.mats, { cloth: 0, pane: 0, brocade: 0 });
+  assert.equal(placeCheck(g, 3, 2, hand).why, 'lens');
+  g.mats.lens = 4;
+  assert.equal(placeCheck(g, 3, 2, hand).why, 'leaf');
+  g.mats.leaf = 4;
+  assert.ok(placeAt(g, 3, 2, hand).ok);
+  assert.equal(g.mats.lens + g.mats.leaf, 0);
+  assert.ok(removeAt(g, 3, 2).ok);
+  assert.equal(g.mats.lens, 4);
+  assert.equal(g.mats.leaf, 4);
+  assert.equal(invCount(g, 'tool', 'skylight'), 0);
+});
+
 test('研究机に届けると研究が進み、褒美の銀と次の研究が来る', () => {
   const g = createGame();
   assert.equal(currentResearch(g).id, 'water');

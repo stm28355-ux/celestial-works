@@ -71,7 +71,7 @@ function accepts(w, j, c, side = 'up') {
   if (f.t !== 'tool') return false;
   if (f.k === 'port') return !f.item || c.id === f.item;
   if (f.k === 'sell' || f.k === 'store') return true;
-  if (f.k === 'desk') return (w.research.needs[c.id] ?? 0) - (w.research.got[c.id] ?? 0) > 0;
+  if (f.k === 'desk') return !w.research.via && (w.research.needs[c.id] ?? 0) - (w.research.got[c.id] ?? 0) > 0;
   if (f.k === 'skylight') return c.id === 'seed';
   return false;
 }
@@ -113,6 +113,7 @@ function receive(w, j, c, side = 'up') {
   }
   if (f.k === 'skylight') {
     w.stats.launched = (w.stats.launched ?? 0) + 1;
+    if (w.research.via === 'sky' && (w.research.got.seed ?? 0) < (w.research.needs.seed ?? 0)) w.research.got.seed = (w.research.got.seed ?? 0) + 1;
     w.events.push({ t: 'launch', i: j });
     return true;
   }
@@ -172,6 +173,30 @@ function airyPlan(w, j) {
   }
   return left > 0 ? null : plan;
 }
+// 押し込む：逃がせるだけ隣へ逃がし、残りは消える（図面マスの出口が、満ちた通り道へ物を出すとき）
+function forceAiry(w, j) {
+  const g = w.c[j];
+  if (!g || !isAiry(g)) return !g;
+  const [u, r, d, l] = around(w, j);
+  const cap = capOf(g);
+  let left = g.amt;
+  for (const n of [u, l, r, d]) {
+    if (left === 0) break;
+    if (n < 0 || !fluidOK(w, n)) continue;
+    const t = w.c[n];
+    if (!t) {
+      w.c[n] = { id: g.id, amt: left, mv: w.tick };
+      left = 0;
+    } else if (t.id === g.id && t.amt < cap) {
+      const d2 = Math.min(left, cap - t.amt);
+      t.amt += d2;
+      left -= d2;
+    }
+  }
+  if (left > 0 && g.id === 'aether') w.stats.aetherFaded = (w.stats.aetherFaded ?? 0) + left / AE;
+  w.c[j] = null;
+  return true;
+}
 function pushAiry(w, j) {
   const g = w.c[j];
   if (!g) return true;
@@ -208,21 +233,25 @@ function passable(w, n) {
   if (f && !(f.t === 'tool' && f.k === 'grate')) return false;
   return !w.c[n] || isAether(w.c[n]);
 }
+// 羽は運んでいる列のマスを、角笛は押す物のマスを通してもエーテルを使える（風は物の間を通る）
 function aetherReach(w, i) {
   reachDist.clear();
   const out = [];
   const queue = [];
+  const f = w.f[i];
+  const col = f?.t === 'alc' && f.m === 'pegasus' ? new Set(featherColumn(w, i)) : f?.t === 'alc' && f.m === 'sylph' && f.dir ? new Set([i + f.dir]) : null;
+  const open = (n) => passable(w, n) || (col !== null && col.has(n));
   for (const n of around(w, i)) {
-    if (n >= 0 && passable(w, n) && !reachDist.has(n)) {
+    if (n >= 0 && open(n) && !reachDist.has(n)) {
       reachDist.set(n, 1);
       queue.push(n);
     }
   }
   for (let q = 0; q < queue.length && q < AETHER_REACH; q++) {
     const n = queue[q];
-    if (w.c[n]) out.push(n);
+    if (w.c[n] && isAether(w.c[n])) out.push(n);
     for (const m of around(w, n)) {
-      if (m < 0 || m === i || reachDist.has(m) || !passable(w, m)) continue;
+      if (m < 0 || m === i || reachDist.has(m) || !open(m)) continue;
       reachDist.set(m, reachDist.get(n) + 1);
       queue.push(m);
     }
@@ -461,12 +490,13 @@ function canSlide(w, m, dir) {
   return !w.f[nxt] && !isSolidLike(w.c[nxt]);
 }
 // 列のどれか1つでも上げられるか
-function canLift(w, cells) {
+function canLift(w, cells, f = null) {
+  if (cells.length && liftInto(w, cells[cells.length - 1], f)) return true;
   for (let k = 0; k < cells.length - 1; k++) {
     const c = w.c[cells[k]];
-    if (!isSolidLike(c) || c.att === w.tick) continue;
+    if (!isSolidLike(c) || c.att === w.tick || !runeOK(f, c)) continue;
     const t = w.c[cells[k + 1]];
-    if (!t || (isAiry(t) && airyPlan(w, cells[k + 1])) || isLiquid(t)) return true;
+    if (!t || isAiry(t) || isLiquid(t)) return true;
   }
   return false;
 }
@@ -481,17 +511,29 @@ function featherColumn(w, i) {
   }
   return cells; // 下から上の順
 }
-function lift(w, cells) {
+// 羽の列のいちばん上の物を、真上の受け取る道具（天窓・研究机・倉庫・売り口・図面マス）へ押し上げられるか。つるの茎と同じ
+function liftInto(w, top, f = null) {
+  const c = w.c[top];
+  const k = top - w.W;
+  return k >= 0 && isSolidLike(c) && !c.re && c.att !== w.tick && runeOK(f, c) && rcv(w.f[k]) && accepts(w, k, c, 'down');
+}
+// 刻印の羽（f.mode 'rune'）は、その属性の物だけを上げる。ほかの物は列にいても動かさない
+function lift(w, cells, f = null) {
   let moved = false;
+  const top = cells[cells.length - 1];
+  if (liftInto(w, top, f) && receive(w, top - w.W, w.c[top], 'down')) {
+    w.c[top] = null;
+    moved = true;
+  }
   // 上から順に1マスずつ上げる。列のいちばん上の物はそこで止まる
   for (let k = cells.length - 2; k >= 0; k--) {
     const p = cells[k];
     const q = cells[k + 1];
     const c = w.c[p];
-    if (!isSolidLike(c) || c.att === w.tick) continue;
+    if (!isSolidLike(c) || c.att === w.tick || !runeOK(f, c)) continue;
     const t = w.c[q];
-    // 上が液体なら入れ替わって上がる（固体が液体の中を沈むのと逆向き）
-    if (t && isLiquid(t) && !t.re) {
+    // 上が液体・気体・エーテルなら入れ替わって上がる（固体が液体の中を沈むのと逆向き。気体は下へ回る）
+    if (t && (isLiquid(t) || isAiry(t)) && !t.re) {
       w.c[q] = c;
       w.c[p] = t;
       t.mv = w.tick;
@@ -852,12 +894,12 @@ function beatPhase(w, held) {
         f.st = 'idle';
         continue;
       }
-      if (!canLift(w, cells)) {
+      if (!canLift(w, cells, f)) {
         f.st = 'jam'; // 上がふさがっている（支えるだけ。エーテルは使わない）
         continue;
       }
       if (!power(w, i, f)) continue;
-      lift(w, cells);
+      lift(w, cells, f);
     }
   }
   for (const i of reagents) {
@@ -1439,7 +1481,7 @@ function bpEmit(w, i, f, port) {
   const t = w.c[n];
   if (ph === 'solid' || ph === 'powder') {
     if (t && !isAiry(t)) return false;
-    if (t && !pushAiry(w, n)) return false;
+    if (t && !forceAiry(w, n)) return false;
     w.c[n] = { id, mv: w.tick };
     f.outb[port.side] = have - 1;
     return true;

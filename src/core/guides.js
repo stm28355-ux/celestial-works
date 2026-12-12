@@ -14,16 +14,18 @@ const SHAFT = `
   # 机 #
 `;
 
-// 燃料の畑（左の石刃・つる・泉・炉）だけを先に置く段。ほかの錬金素材と図面マスの所は壁にしておく。gens：燃料の畑の左端の x、gy：上の端の y
+// 燃料の畑（左の石刃・つる・泉・炉）だけを先に置く段。ほかの錬金素材と図面マスの所は壁にしておく。
+// gens：燃料の畑の左端の x（畑ごとに上の端の y を変えるときは [x, gy]）、gy：上の端の y
 const GEN = new Set(['4,3', '3,5', '5,5', '2,6']);
 function genOnly(layout, gens = [0], gy = 0) {
+  const at = gens.map((g) => (Array.isArray(g) ? g : [g, gy]));
   return layout
     .split('\n')
     .map((r, y) =>
       r
         .trim()
         .split(/\s+/)
-        .map((tok, x) => (tok.startsWith('図') || (tok.startsWith('*') && !gens.some((g) => GEN.has(`${x - g},${y - 1 - gy}`))) ? '#' : tok))
+        .map((tok, x) => (tok.startsWith('図') || (tok.startsWith('*') && !at.some(([g, gy2]) => GEN.has(`${x - g},${y - 1 - gy2}`))) ? '#' : tok))
         .join(' '),
     )
     .join('\n');
@@ -102,6 +104,64 @@ export const BP_BROCADE = {
     { side: 'down', at: 2, kind: 'out', item: 'brocade' },
   ],
 };
+// 星の瓶の図面（4×4）：仕入れ口の星砂を炉が溶かし、溶けたガラスを鱗が固める。ゼリーがガラスと左のエーテル液を瓶に合わせる。
+// 入口は左（エーテル液）、出口は下（瓶だけ通す）
+export const BP_VIAL = {
+  id: '瓶',
+  name: '星の瓶',
+  layout: `
+    . # # 仕:星
+    . # 格 .
+    . # . *火
+    . *ゼ . *鱗
+  `,
+  ports: [
+    { side: 'left', at: 0, kind: 'in', item: 'aliquid' },
+    { side: 'down', at: 2, kind: 'out', item: 'vial' },
+  ],
+};
+// 星屑の図面（3×1）：上から入ったエーテル液を鱗が結晶にし、星砂が星屑に砕く。出口は下
+export const BP_DUST = {
+  id: '屑',
+  name: '星屑',
+  layout: `
+    *鱗 . *星
+  `,
+  ports: [
+    { side: 'up', at: 1, kind: 'in', item: 'aliquid' },
+    { side: 'down', at: 1, kind: 'out', item: 'stardust' },
+  ],
+};
+// 合わせるだけの図面（3×1）：2つの入口の物を、真ん中のゼリーが合わせる。
+// 右のマスの物が固体なら右に、液体なら左にできる。どの合わせる図面も、同じ見本の工房から作る
+const mergeBp = (id, name, ports) => ({
+  id,
+  name,
+  layout: `
+    . *ゼ .
+  `,
+  ports: ports.map(([side, at, kind, item]) => ({ side, at, kind, item })),
+});
+export const BP_DROP = mergeBp('雫', '星の雫', [
+  ['up', 0, 'in', 'vial'],
+  ['right', 0, 'in', 'elixir'],
+  ['down', 0, 'out', 'drop'],
+]);
+export const BP_LENS = mergeBp('レ', '星のレンズ', [
+  ['up', 2, 'in', 'stardust'],
+  ['left', 0, 'in', 'pane'],
+  ['right', 0, 'out', 'lens'],
+]);
+export const BP_CORE = mergeBp('核', '星の核', [
+  ['up', 2, 'in', 'drop'],
+  ['left', 0, 'in', 'lens'],
+  ['down', 2, 'out', 'core'],
+]);
+export const BP_SEED = mergeBp('種', '星の種', [
+  ['up', 2, 'in', 'brocade'],
+  ['left', 0, 'in', 'core'],
+  ['down', 2, 'out', 'seed'],
+]);
 // エーテル結晶の工房（付与剤の工房の下に倉庫と穴）。hole：穴の右の物。いちばん下の段はエーテルの通り道
 const crystalLayout = (hole) => `
   # # # # # # # # # # # # # #
@@ -117,6 +177,92 @@ const crystalLayout = (hole) => `
   # # # # # # # # # . . . . #
 `;
 const CRYSTAL = crystalLayout('#');
+// ---- 6章の工房 ----
+// 上の8行：付与剤の工房（左は燃料の畑、右の小部屋のエーテル液が倉庫にたまる）。右の端の2列はエーテルの通り道
+const STAR_TOP = `
+  # # # # # # # # # # # # # # # #
+  # # . . . . . . . . . . . . . #
+  # # . # . # . # . # . # # # . #
+  # # . . *刃 # . # *刃 . . # # # . #
+  # # . . # # . # # . . # # # . #
+  # . . *つ . *玉< . *玉> . *つ . # # # . #
+  # 売 *火 . # # . # # . *火 . *鱗 # . #
+  # # . . . . . . . . . 倉:液 # # . #
+`;
+// 下の8行の左（x 0〜8）は見本の工房：星の瓶（1, 9）・ガラス板（5, 9）・合わせる（1, 14）・星屑（5, 14）
+const STAR_SAMPLES = [
+  '# # # # # # # # #',
+  '# . # # 仕:星 仕:星 # # #',
+  '# . # 格 . . 格 # #',
+  '# . # . *火 *火 . # #',
+  '# . *ゼ . *鱗 *刃 . *鱗 #',
+  '# # # # # # # # #',
+  '# . *ゼ . # *鱗 . *星 #',
+  '# # # # # # # # #',
+];
+const starLayout = (right, samples = STAR_SAMPLES) =>
+  STAR_TOP + rowsOf(right).map((r, y) => samples[y] + ' ' + r).join('\n') + '\n';
+// 星の雫：倉庫が下のマスにエーテル液を満たし、右の瓶の図面マスが取り込む。瓶は下へ落ちて雫の図面マスへ入る。
+// 右の泉は細い穴へ水を出し、下の付与した賢者の石が命の水に変える（穴はふさいで、エーテルが入らないようにする）。雫の図面マスは右の命の水を取り込み、下の研究机へ雫を出す
+const DROP_RIGHT = `
+  . # . 図瓶 . . #
+  . . # . # . .
+  . . . 図雫 . *玉< .
+  . . . 机 *賢 . .
+  # # # # # # #
+  # # # # # # #
+  # # # # # # #
+  # # # # # # #
+`;
+// 星の核：雫の工房に、星屑・ガラス板・レンズ・核の図面マスを足す。倉庫の下のエーテル液は、右の瓶と下の星屑の図面マスが分けて取り込む。
+// 星屑は縦穴を落ちてレンズの図面マスへ入り、左に落ちたガラス板と合わさる。レンズは右の核の図面マスへ直に入り、上から落ちてきた雫と合わさる
+const CORE_RIGHT = `
+  . # . 図瓶 . . #
+  . . 図屑 . # . .
+  . . . 図雫 . *玉< .
+  . 図板 . . *賢 . .
+  . . 図レ 図核 . . .
+  . # . 机 . # #
+  . . . # # # #
+  # # # # # # #
+`;
+// 星の種：核の工房の核は研究机でなく下の坂へ落ち、右へ運ばれる。右の錦の工房（5章と同じ）の錦の図面マスの下に種の図面マスを置き、
+// 上から錦、左から核を受け取って、下の研究机へ種を出す。坂は錦の工房の燃料の畑の下も通る
+const SEED_CORE = `
+  . # . 図瓶 . . #
+  . . 図屑 . # . .
+  . . . 図雫 . *玉< .
+  . 図板 . . *賢 . .
+  . . 図レ 図核 . . .
+  . # . . . # #
+  . . . . . . .
+  # # # 坂> 坂> 坂> 坂>
+`;
+const seedBrocade = () => {
+  const rows = rowsOf(withTemplates(BROCADE_TOP, withGen(BROCADE_PART)));
+  rows[14] = '. . . . . . . . . . . . . . . . . 図種 # 坂< 坂< # #';
+  rows[15] = '坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> 坂> # 机 # # # # #';
+  return '\n' + rows.join('\n') + '\n';
+};
+const VIAL_FRAME = [1, 9];
+const MERGE_FRAME = [1, 14];
+const DROP_BPS = [
+  { ...BP_VIAL, frame: VIAL_FRAME },
+  { ...BP_DROP, frame: MERGE_FRAME },
+];
+const CORE_BPS = [
+  ...DROP_BPS,
+  { ...BP_DUST, frame: [5, 14] },
+  { ...BP_PANE, frame: [5, 9] },
+  { ...BP_LENS, frame: MERGE_FRAME },
+  { ...BP_CORE, frame: MERGE_FRAME },
+];
+const SEED_BPS = [
+  ...CORE_BPS,
+  { ...BP_THREAD, frame: [17, 1] },
+  { ...BP_BROCADE, frame: [28, 3] },
+  { ...BP_SEED, frame: MERGE_FRAME },
+];
 // 星のレンズの工房
 const LENS = `
   # # # # # # # # # # # # # # # # #
@@ -184,7 +330,7 @@ function withTemplates(top, body) {
 const BROCADE_TOP = `
   # # # # # # # # # # # # # # # # # # # # # # #
   # # 仕:鉛 # # # # # # # # # # # # # # # # # # # #
-  # *星 . . # # # # # # # # # # # # # # # # # #
+  # *星 . . # # # # # # # # # # # # # # # # # # #
   # # *賢 . # . . *刃 # # # # . *ゼ . # # # # # # # #
   # # # . # . . # # # # # # # # # # # # # # # #
   # # # . *ゼ . *つ . *玉< # # # # # # # # # # # # # #
@@ -219,6 +365,62 @@ const ELIXIR_PART = `
   # # # # # #
   # # # # # #
 `;
+
+
+// 空へ（上の区画）：種は錦の工房の燃料の畑の下で、盤のゼリーが核と錦を合わせて作る。合わせた所の下はエーテルの刻印の羽で、
+// 種（エーテルの物）だけを上へ運ぶ。羽は8マスまでなので、角笛が横へ押して隣の列の羽へ渡す（ジグザグ）。いちばん上の羽が天窓へ押し上げる。
+// 上の区画は列 1（x 16〜31）を下から4つ買う（銀 4330）。銀は錦の工房の研究机を売り口に替えて稼ぐ。
+// 区画の品物（布・ガラス板・錦）と天窓のレンズは、前の章の工房を倉庫につないでためる
+const SHAFT_X = 21; // 縦の通り道の左の壁（x 21〜26 の6列）
+const SKY_SHAFT = {
+  2: '# # # # # #',
+  3: '# # 天 # # #',
+  11: '# # . . *笛< #',
+  12: '# # *羽 . # #',
+  18: '# *笛> . . # #',
+  19: '# # . *羽 # #',
+  25: '# # . . *笛< #',
+  26: '# # *羽 . # #',
+  32: '# *笛> . . # #',
+  33: '# # . *羽 # #',
+};
+for (let y = 4; y <= 10; y++) SKY_SHAFT[y] = '# # . # # #';
+for (let y = 13; y <= 17; y++) SKY_SHAFT[y] = '# # # . # #';
+for (let y = 20; y <= 24; y++) SKY_SHAFT[y] = '# # . # # #';
+for (let y = 27; y <= 31; y++) SKY_SHAFT[y] = '# # # . # #';
+for (let y = 34; y <= 38; y++) SKY_SHAFT[y] = '# # . # # #';
+function skyLayout() {
+  const low = rowsOf(besides(starLayout(SEED_CORE), seedBrocade())).map((r) => r.split(/\s+/));
+  const W = low[0].length;
+  const put = (x, y, tok) => {
+    low[y - 32][x] = tok;
+  };
+  // 錦の工房の見本（y 32〜38）は壁に（図面はもうある）
+  for (let y = 32; y <= 38; y++) for (let x = 16; x < W; x++) put(x, y, '#');
+  for (const [y, row] of Object.entries(SKY_SHAFT)) {
+    if (y < 32) continue;
+    row.split(' ').forEach((t, k) => put(SHAFT_X + k, Number(y), t));
+  }
+  // 錦の工房の燃料の畑に、1本目の羽の列（x 24）を通す
+  put(23, 39, '.');
+  put(24, 39, '.');
+  put(25, 39, '*笛<');
+  put(23, 40, '*羽');
+  for (let y = 41; y <= 45; y++) put(24, y, '.');
+  put(23, 45, '.');
+  // いちばん下：核は右へ、錦は左へ運ばれ、ゼリーの両側で止まる。種は右（刻印の羽の上）にできる
+  put(23, 46, '*ゼ');
+  put(24, 46, '.');
+  put(33, 46, '.');
+  for (let x = 12; x < W; x++) put(x, 47, x <= 21 ? '坂>' : x === 24 ? '@エ羽' : x >= 25 && x <= 33 ? '坂<' : '#');
+  const up = [];
+  for (let y = 0; y < 32; y++) {
+    const row = Array(W).fill('.');
+    if (SKY_SHAFT[y]) SKY_SHAFT[y].split(' ').forEach((t, k) => (row[SHAFT_X + k] = t));
+    up.push(row);
+  }
+  return '\n' + [...up, ...low].map((r) => r.join(' ')).join('\n') + '\n';
+}
 
 export const GUIDES = {
   // ---- 1章 素の錬金（手で落とす） ----
@@ -576,5 +778,58 @@ export const GUIDES = {
     drops: BOOT.map((d) => ({ ...d, y: d.y + 7 })),
     gy: 7,
     blueprints: BROCADE_BPS,
+  }),
+  // ---- 6章 星の種 ----
+  // 星の雫：付与剤の工房のエーテル液を倉庫から瓶の図面マスへ。瓶と、右の穴の命の水を、雫の図面マスが雫に合わせる
+  drop: genFirst({
+    at: [0, 32],
+    layout: starLayout(DROP_RIGHT, STAR_SAMPLES.map((r, y) => (y >= 1 && y <= 4 ? r.split(' ').map((t, x) => (x >= 5 ? '#' : t)).join(' ') : y === 6 ? '# . *ゼ . # # # # #' : r))),
+    drops: BOOT,
+    blueprints: DROP_BPS,
+  }),
+  // 星の核：雫の工房に、星屑とガラス板からレンズを作る所と、核の図面マスを足す。
+  // 雫の工房は動かしたまま手を入れる（keep。燃料の畑と付与剤の部屋が止まらない）
+  core: {
+    at: [0, 32],
+    layout: starLayout(CORE_RIGHT),
+    keep: true,
+    drops: [],
+    blueprints: CORE_BPS,
+  },
+  // 星の種：核の工房と錦の工房を並べ、核を坂で右へ運んで、種の図面マスで錦と合わせる
+  seed: genFirst({
+    at: [0, 32],
+    layout: besides(starLayout(SEED_CORE), seedBrocade()),
+    gens: [
+      [0, 0],
+      [16, 7],
+    ],
+    drops: [...BOOT, ...BOOT.map((d) => ({ ...d, x: d.x + 16, y: d.y + 7 }))],
+    blueprints: SEED_BPS,
+    before: [(g) => buySection(g, 2, 4), (g) => buySection(g, 2, 5)],
+  }),
+  // 空へ：前の章の工房で布・ガラス板・錦・レンズを倉庫にためて、上の区画を4つ買う。種の工房の形を変え、羽と角笛のジグザグで天窓へ
+  sky: genFirst({
+    at: [0, 0],
+    layout: skyLayout(),
+    gens: [
+      [0, 32],
+      [16, 39],
+    ],
+    drops: [...BOOT.map((d) => ({ ...d, y: d.y + 32 })), ...BOOT.map((d) => ({ ...d, x: d.x + 16, y: d.y + 39 }))],
+    blueprints: SEED_BPS.filter((b) => !['糸', '錦', '種'].includes(b.id)).concat([{ ...BP_THREAD }, { ...BP_BROCADE }]).map((b) => (b.frame ? { ...b, frame: [b.frame[0], b.frame[1] + 32] } : b)),
+    prep: [
+      { use: 'brocade', sell: true, until: { coins: 6500 } },
+      { use: 'agent', until: { aliquid: 16 } },
+      { use: 'works4', until: { cloth: 12, lens: 4 } },
+      { use: 'works', until: { pane: 16 } },
+      { use: 'brocade', until: { brocade: 4 } },
+    ],
+    buy: [
+      [1, 3],
+      [1, 2],
+      [1, 1],
+      [1, 0],
+    ],
   }),
 };

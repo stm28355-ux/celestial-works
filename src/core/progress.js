@@ -36,6 +36,8 @@ export function sectionCost(sx, sy) {
 }
 
 // 道具の値段（壁はただで何個でも）
+// 天窓に使う物（外すと戻る）
+export const SKYLIGHT_COST = { lens: 4, leaf: 4 };
 export const TOOL_PRICE = { wall: 0, sell: 20, desk: 20, feeder: 30, grate: 4, store: 40, slope: 4, skylight: 0 };
 
 // 章。start：章の始めに開く物。journal：研究日誌（2〜3行、人物は出さない）
@@ -83,6 +85,15 @@ export const CHAPTERS = [
       '金を薄く切れば金箔になる。金箔で錬金素材に刻印を付ければ、決めた属性の物にだけ働くようになる。',
     ],
   },
+  {
+    n: 6,
+    name: '星の種',
+    start: { tool: ['skylight'] },
+    journal: [
+      '古い言い伝えでは、星の種は5つの系統を3段で合わせて作る。星の瓶と命の水で星の雫、雫とレンズで星の核、核と錦で星の種。',
+      '星の種を天窓から空へ上げれば、新しい星が生まれるという。天窓は工房のいちばん上の段にしか開けられない。',
+    ],
+  },
 ];
 
 // 研究。needs：研究机に届ける物と数（液体は 8 で1つ）。unlock：開く物。reward：褒美の銀と付与剤と素材（mats は手元に入る）
@@ -121,7 +132,12 @@ export const RESEARCH = [
   { id: 'thread', ch: 5, name: '金糸', needs: { thread: 20 }, unlock: {}, reward: { coins: 240, agent: 2 } },
   { id: 'elixir', ch: 5, name: '命の水', needs: { elixir: 12 }, unlock: {}, reward: { coins: 240, agent: 2 } },
   { id: 'brocade', ch: 5, name: '錦', needs: { brocade: 12 }, unlock: {}, reward: { coins: 280, agent: 2 } },
-  { id: 'works5', ch: 5, name: '金の工房', needs: { brocade: 20, elixir: 20 }, unlock: {}, reward: { coins: 400 } },
+  { id: 'works5', ch: 5, name: '金の工房', needs: { brocade: 20, elixir: 20 }, unlock: {}, reward: { coins: 400, mats: { paper: 4 } } },
+  // 6章 星の種。空へは、天窓から空へ上げた星の種で数える（via: 'sky'。研究机は受け取らない）
+  { id: 'drop', ch: 6, name: '星の雫', needs: { drop: 12 }, unlock: {}, reward: { coins: 300, agent: 2, mats: { paper: 2 } } },
+  { id: 'core', ch: 6, name: '星の核', needs: { core: 6 }, unlock: {}, reward: { coins: 400, agent: 2, mats: { paper: 2 } } },
+  { id: 'seed', ch: 6, name: '星の種', needs: { seed: 4 }, unlock: {}, reward: { coins: 600 } },
+  { id: 'sky', ch: 6, name: '空へ', needs: { seed: 1 }, via: 'sky', unlock: {}, reward: {} },
 ];
 
-export const LAST_CHAPTER_NOW = 5; // 工程5 の途中。6章は 5d で足す
+export const LAST_CHAPTER_NOW = 6;

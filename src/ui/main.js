@@ -19,12 +19,12 @@ import {
   takeSubsidy,
   unlockedList,
 } from '../core/game.js';
-import { RESEARCH, SEC_COLS, SEC_H, SEC_ROWS, SEC_W, START_COINS, TOOL_PRICE, sectionCost } from '../core/progress.js';
+import { RESEARCH, SEC_COLS, SEC_H, SEC_ROWS, SEC_W, SKYLIGHT_COST, START_COINS, TOOL_PRICE, sectionCost } from '../core/progress.js';
 import { SAMPLES } from '../core/samples.js';
 import { step } from '../core/sim.js';
 import { createWorld, fromLayout, idx, makeTool } from '../core/world.js';
 import { VERSION } from '../version.js';
-import { journalWindow, needChip, recordsWindow, researchBook, sectionWindow, shopWindow } from './book.js';
+import { endingWindow, journalWindow, needChip, recordsWindow, researchBook, sectionWindow, shopWindow } from './book.js';
 import { el, slotCanvas } from './dom.js';
 import { drawGhost, ghostHover, goalTick, initGoal, noteDrop } from './goal.js';
 import { drawBlueprint, drawBoard, drawDesignDesk, drawMachine, drawReagent, drawTool, rockArt as drawRock, stateBadge, toolState } from './draw.js';
@@ -33,7 +33,7 @@ import { BP_MAX, perMinute } from '../core/blueprint.js';
 import { fmtAether, fmtAmount, fmtDelta, fmtRate, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
 import { RECIPES } from '../core/data.js';
 import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, PHASE_NOTE, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
-import { PALETTE, drawIcon, drawMark } from './icons.js';
+import { PALETTE, drawIcon, drawMark, star } from './icons.js';
 import { drawItem } from './items.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { initAudio, setVolume, sfx } from './sound.js';
@@ -73,6 +73,8 @@ const WHY = {
   locked: 'まだ開いていない',
   paper: '紙が足りない',
   leaf: '金箔が足りない',
+  lens: '星のレンズが足りない',
+  sky: '天窓は、いちばん上の段にだけ置ける',
   rune: '刻印は 5章の金箔の研究から',
 };
 
@@ -105,6 +107,8 @@ const state = {
   hover: null,
   overlay: 'none',
   floats: [],
+  launches: [], // 天窓から昇る星 { x, y, t0 }
+  pendingEnd: 0, // 最後の研究が済んだ時（星が昇ってから最後の場面を開く）
   rate: [],
   popup: null,
   drag: null,
@@ -560,7 +564,11 @@ function doTick() {
       }
     } else if (ev.t === 'research') onResearch(ev.id);
     else if (ev.t === 'chapter') state.pendingJournal = ev.n;
-    else if (ev.t === 'end') toast('この版の研究は、これで全部済んだ', 'big');
+    else if (ev.t === 'launch') {
+      sfx.launch();
+      state.launches.push({ x: ev.i % w.W, y: Math.floor(ev.i / w.W), t0: performance.now() });
+      if (state.launches.length > 12) state.launches.shift();
+    } else if (ev.t === 'end') state.pendingEnd = performance.now();
   }
   if (beat && settings.beatSound && w.f.some((f) => f?.t === 'alc' && f.wt === w.tick - 1)) sfx.beat();
   if (beat) {
@@ -611,6 +619,10 @@ function frame(t) {
   if (!TRIAL) {
     goalTick(t);
     if (t - state.lastSave > SAVE_EVERY_MS) saveNow();
+    if (state.pendingEnd && $('#modal').hidden && t - state.pendingEnd > 2600) {
+      state.pendingEnd = 0;
+      endingWindow(ui);
+    }
     if (state.pendingJournal && $('#modal').hidden && t - (state.researchAt ?? 0) > 1600) {
       const n = state.pendingJournal;
       state.pendingJournal = 0;
@@ -660,8 +672,36 @@ function render(time) {
     ctx.lineWidth = 3;
     ctx.strokeRect(state.ox + x * cs + 1, state.oy + y * cs + 1, cs - 2, cs - 2);
   }
-  // 売れた銀
+  // 天窓から昇る星：光る星が尾を引いて、盤の上の外へ昇る
   const now = performance.now();
+  state.launches = state.launches.filter((s) => now - s.t0 < 2400);
+  for (const s of state.launches) {
+    const k = (now - s.t0) / 2400;
+    const px = state.ox + (s.x + 0.5) * cs;
+    const y0 = state.oy + (s.y + 0.5) * cs;
+    const py = y0 - (1 - (1 - k) ** 2) * (y0 + cs * 2);
+    const tail = ctx.createLinearGradient(px, y0, px, py);
+    tail.addColorStop(0, 'rgba(155,110,240,0)');
+    tail.addColorStop(1, `rgba(201,180,255,${0.8 * (1 - k)})`);
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = Math.max(2, cs * 0.18);
+    ctx.beginPath();
+    ctx.moveTo(px, y0);
+    ctx.lineTo(px, py);
+    ctx.stroke();
+    const r = cs * (0.45 + 0.3 * Math.sin(k * Math.PI));
+    const gr = ctx.createRadialGradient(px, py, 1, px, py, r * 2.2);
+    gr.addColorStop(0, 'rgba(255,248,220,0.95)');
+    gr.addColorStop(0.35, 'rgba(242,207,78,0.55)');
+    gr.addColorStop(1, 'rgba(155,110,240,0)');
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.arc(px, py, r * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff6d0';
+    star(ctx, px, py, r * 0.8);
+  }
+  // 売れた銀
   state.floats = state.floats.filter((f) => now - f.t0 < 900);
   ctx.font = `bold ${Math.max(12, Math.round(cs * 0.55))}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
@@ -1082,7 +1122,8 @@ function handCard(h) {
     if (!TRIAL && h.id !== 'wall') {
       const have = invCount(state.g, 'tool', h.id);
       const price = TOOL_PRICE_OF(h.id);
-      lines.push(have ? `手持ち ${have}` : price ? `手持ちが無いので、置くと ${fmtSilver(price)}で買う` : '只');
+      if (h.id === 'skylight') lines.push(have ? `手持ち ${have}` : `置くと星のレンズ ${SKYLIGHT_COST.lens}つと金箔 ${SKYLIGHT_COST.leaf}つを使う。外すと戻る`);
+      else lines.push(have ? `手持ち ${have}` : price ? `手持ちが無いので、置くと ${fmtSilver(price)}で買う` : '只');
     }
   } else {
     lines.push(ITEM_TEXT[h.id]);
@@ -1464,13 +1505,13 @@ function updateGameTop() {
   const g = state.g;
   const r = currentResearch(g);
   const got = g.world.research.got;
-  const sig = JSON.stringify([g.ch, r?.id, got, agentCount(g), subsidyReady(g)]);
+  const sig = JSON.stringify([g.ch, r?.id, got, agentCount(g), subsidyReady(g), r ? 0 : g.world.stats.launched]);
   if (sig === topSig) return;
   topSig = sig;
   $('#agent-n').textContent = String(agentCount(g));
   const box = $('#research');
   box.replaceChildren();
-  if (!r) box.append(el('span', 'muted', 'この版の研究は全部済んだ'));
+  if (!r) box.append(el('span', 'muted', '研究は全部済んだ'), needChip('seed', `空へ ${g.world.stats.launched ?? 0}`));
   else {
     box.append(el('b', 'r-ch', `${r.ch}章`), el('span', 'r-name', r.name));
     for (const [id, n] of Object.entries(r.needs)) box.append(needChip(id, `${Math.min(n, got[id] ?? 0)}/${n}`, (got[id] ?? 0) >= n));
@@ -1588,6 +1629,7 @@ function slotTag(kind, id) {
   if (id === 'wall') return { cls: 'have', text: '只' };
   const have = invCount(g, 'tool', id);
   if (have) return { cls: 'have', text: `×${have}` };
+  if (id === 'skylight') return { cls: 'price', text: `レ${SKYLIGHT_COST.lens}箔${SKYLIGHT_COST.leaf}` };
   const price = TOOL_PRICE[id] ?? 0;
   return { cls: 'price', text: price ? `${price}銀` : '只' };
 }
@@ -1709,6 +1751,7 @@ function setupMode() {
       updateSide(true);
     },
     toast: (t, kind) => toast(t, kind),
+    ending: () => endingWindow(ui),
     sfx,
   });
   $('#agent-icon').replaceWith(Object.assign(slotCanvas(20, (g, s) => drawItem(g, 'aliquid', 0, 0, s)), { id: 'agent-icon' }));

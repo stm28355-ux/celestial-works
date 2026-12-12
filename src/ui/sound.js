@@ -90,6 +90,12 @@ export const sfx = {
     if (!gate('beat', 90)) return;
     tone({ f: 980, f2: 900, type: 'sine', dur: 0.04, v: 0.05 });
   },
+  // 星の種が天窓から空へ
+  launch() {
+    if (!gate('launch', 600)) return;
+    tone({ f: 392, f2: 1568, type: 'sine', dur: 0.9, v: 0.12 });
+    [1568, 2093, 2637].forEach((f, k) => tone({ f, type: 'triangle', dur: 0.35, v: 0.08, delay: 0.7 + k * 0.12 }));
+  },
   deny() {
     if (!gate('deny', 120)) return;
     tone({ f: 200, f2: 160, type: 'square', dur: 0.08, v: 0.06 });
