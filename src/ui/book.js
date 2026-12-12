@@ -50,7 +50,7 @@ function rewardText(r) {
 }
 
 // 窓の上のタブ。items：[{ key, label, off }]
-function tabRow(items, on, pick) {
+export function tabRow(items, on, pick) {
   const row = el('div', 'win-tabs');
   for (const it of items) {
     const b = el('button', 'btn small', it.label);
@@ -120,12 +120,12 @@ export function shopWindow(ui, tab = 'alch') {
       tab,
       (t) => shopWindow(ui, t),
     ),
-    p('muted', '手持ちが無い物は、盤に置くときにその場で買う。外すと手持ちに戻る（売れない）'),
+    p('muted', '手持ちが無い物は、盤に置くときにその場で買う。外すと手持ちに戻る。売ることはできない'),
   ];
   const lockText = (kind, id) => {
     const s = unlockSource(kind, id);
     if (!s) return '';
-    if (s.research) return `研究「${s.name}」（${s.chapter}章）で開く`;
+    if (s.research) return `${s.chapter}章の研究「${s.name}」で開く`;
     return `${s.chapter}章で開く`;
   };
   const row = (drawFn, title, lines, locked) => {
@@ -146,7 +146,7 @@ export function shopWindow(ui, tab = 'alch') {
       (c, s) => drawReagent(c, m, 0, 0, s),
       ALCH[m].name,
       [
-        `素で落とす：1つ ${fmtSilver(ALCH[m].price)}（落とすたびに払う）。${ALCH_TEXT[m].raw}`,
+        `素で落とす：落とすたびに 1つ ${fmtSilver(ALCH[m].price)}。${ALCH_TEXT[m].raw}`,
         `付与して置く：${have ? `手持ち ${have}` : `1つ ${fmtSilver(ALCH[m].price)}`}＋付与剤 1。${ALCH_TEXT[m].on}`,
         locked ? src : '',
       ],
@@ -163,11 +163,11 @@ export function shopWindow(ui, tab = 'alch') {
     row(
       (c, s) => drawTool(c, { k, dir: 1, m: 'undine' }, 0, 0, s),
       TOOLS[k].name,
-      [`${have === Infinity ? '只・数の限り無し' : have ? `手持ち ${have}` : price ? `1つ ${fmtSilver(price)}` : '只'}。${TOOL_TEXT[k] ?? ''}`, locked ? src : ''],
+      [`${have === Infinity ? 'ただで何個でも置ける' : have ? `手持ち ${have}` : price ? `1つ ${fmtSilver(price)}` : 'ただ'}。${TOOL_TEXT[k] ?? ''}`, locked ? src : ''],
       locked,
     );
   }
-  out.push(p('muted', `付与剤：${agentCount(g)}（手持ち ${g.agent}・倉庫のエーテル液 8 で1つ）`));
+  out.push(p('muted', `付与剤：${agentCount(g)}。手持ち ${g.agent} と、倉庫のエーテル液 8 ごとに1つ`));
   ui.openModal('店', out);
 }
 
@@ -378,7 +378,7 @@ export function sectionWindow(ui, sx, sy) {
       ui.closeModal();
     });
     out.push(b);
-  } else if (st === 'poor') out.push(p('ng', `銀が足りない（あと ${fmtSilver(cost.coins - g.world.coins)}）`));
+  } else if (st === 'poor') out.push(p('ng', `銀が足りない。あと ${fmtSilver(cost.coins - g.world.coins)}`));
   else if (st === 'later') out.push(p('muted', '上の段の区画は 4章から開ける'));
   else if (st === 'far') out.push(p('muted', '開いた区画の隣だけ開ける'));
   ui.openModal('区画を開く', out);

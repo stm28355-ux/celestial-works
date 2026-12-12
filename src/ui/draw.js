@@ -529,9 +529,58 @@ function ground(ctx, w, cs) {
   return cv;
 }
 
+// 盤を置いた机：木目（横に流れる筋と節）を1枚描いて敷き詰める
+let deskPat = null;
+function deskPattern(ctx) {
+  if (deskPat) return deskPat;
+  const W = 1200;
+  const H = 480;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#a88d63';
+  g.fillRect(0, 0, W, H);
+  // 板の継ぎ目（板の幅 60）
+  for (let y = 0; y < H; y += 60) {
+    g.fillStyle = 'rgba(70,48,24,0.35)';
+    g.fillRect(0, y, W, 1);
+    g.fillStyle = 'rgba(255,240,210,0.12)';
+    g.fillRect(0, y + 1, W, 1);
+  }
+  // 木目：板ごとにゆるく波打つ筋
+  g.lineWidth = 1;
+  for (let k = 0; k < 90; k++) {
+    const y0 = hash(k, 1, 300) * H;
+    const amp = 2 + hash(k, 2, 300) * 5;
+    const ph = hash(k, 3, 300) * 6.28;
+    g.strokeStyle = `rgba(90,62,32,${0.08 + hash(k, 4, 300) * 0.12})`;
+    g.beginPath();
+    for (let x = 0; x <= W; x += 8) {
+      const y = y0 + Math.sin((x / W) * 6.28 * 3 + ph) * amp + Math.sin((x / W) * 6.28 * 7 + ph * 2) * amp * 0.3;
+      if (x === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // 節
+  for (let k = 0; k < 2; k++) {
+    const x = hash(k, 5, 300) * W;
+    const y = hash(k, 6, 300) * H;
+    g.strokeStyle = 'rgba(80,54,28,0.25)';
+    for (let r = 3; r <= 9; r += 3) {
+      g.beginPath();
+      g.ellipse(x, y, r * 2.2, r * 0.8, 0, 0, Math.PI * 2);
+      g.stroke();
+    }
+  }
+  deskPat = ctx.createPattern(cv, 'repeat');
+  return deskPat;
+}
+
 export function drawBoard(ctx, w, view, o) {
   const { cs, ox, oy, sw, sh } = view;
-  ctx.fillStyle = '#a88d63'; // 盤を置いた机
+  ctx.fillStyle = deskPattern(ctx);
   ctx.fillRect(0, 0, sw, sh);
   const x0 = Math.max(0, Math.floor(-ox / cs));
   const y0 = Math.max(0, Math.floor(-oy / cs));

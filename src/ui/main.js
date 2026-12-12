@@ -24,7 +24,7 @@ import { SAMPLES } from '../core/samples.js';
 import { step } from '../core/sim.js';
 import { createWorld, fromLayout, idx, makeTool } from '../core/world.js';
 import { VERSION } from '../version.js';
-import { endingWindow, journalWindow, needChip, recordsWindow, researchBook, sectionWindow, shopWindow } from './book.js';
+import { endingWindow, journalWindow, needChip, recordsWindow, researchBook, sectionWindow, shopWindow, tabRow } from './book.js';
 import { el, slotCanvas } from './dom.js';
 import { drawGhost, ghostHover, goalTick, initGoal, noteDrop } from './goal.js';
 import { drawBlueprint, drawBoard, drawDesignDesk, drawMachine, drawReagent, drawTool, paperArt, rockArt as drawRock, stateBadge, toolState } from './draw.js';
@@ -33,7 +33,7 @@ import { BP_MAX, perMinute } from '../core/blueprint.js';
 import { fmtAether, fmtAmount, fmtDelta, fmtRate, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
 import { RECIPES } from '../core/data.js';
 import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, PHASE_NOTE, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
-import { PALETTE, drawIcon, drawMark, star } from './icons.js';
+import { PALETTE, drawIcon, drawMark, line, roundRect, star } from './icons.js';
 import { drawItem } from './items.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { initAudio, setVolume, sfx } from './sound.js';
@@ -178,27 +178,60 @@ function stageSize() {
   return { sw: r.width, sh: r.height };
 }
 
-// 盤の左下を画面の左下に合わせる
-function fitView() {
-  const { sh } = stageSize();
+// 工房（開いた区画。試し場は盤全体）のマスの範囲
+function workshopBox() {
   const w = state.world;
-  state.ox = 12;
-  state.oy = Math.min(12, sh - 12 - w.H * state.cs);
+  if (TRIAL || !state.g) return { x0: 0, y0: 0, x1: w.W - 1, y1: w.H - 1 };
+  const b = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
+  for (let sy = 0; sy < SEC_ROWS; sy++)
+    for (let sx = 0; sx < SEC_COLS; sx++) {
+      if (sectionState(state.g, sx, sy) !== 'open') continue;
+      b.x0 = Math.min(b.x0, sx * SEC_W);
+      b.y0 = Math.min(b.y0, sy * SEC_H);
+      b.x1 = Math.max(b.x1, (sx + 1) * SEC_W - 1);
+      b.y1 = Math.max(b.y1, (sy + 1) * SEC_H - 1);
+    }
+  return b.x1 < 0 ? { x0: 0, y0: 0, x1: w.W - 1, y1: w.H - 1 } : b;
+}
+
+// マスの範囲を画面に入れる：入りきるなら真ん中に、入りきらないなら左下（床）を合わせる。
+// onlyIfHidden のときは、もう全部見えていれば動かさない
+function showBox(b, onlyIfHidden = false) {
+  const { sw, sh } = stageSize();
+  const cs = state.cs;
+  const m = 24;
+  if (onlyIfHidden) {
+    const inX = state.ox + b.x0 * cs >= m && state.ox + (b.x1 + 1) * cs <= sw - m;
+    const inY = state.oy + b.y0 * cs >= m && state.oy + (b.y1 + 1) * cs <= sh - m;
+    if (inX && inY) return;
+  }
+  const bw = (b.x1 - b.x0 + 1) * cs;
+  const bh = (b.y1 - b.y0 + 1) * cs;
+  state.ox = bw + 2 * m <= sw ? Math.round(sw / 2 - b.x0 * cs - bw / 2) : m - b.x0 * cs;
+  state.oy = bh + 2 * m <= sh ? Math.round(sh / 2 - b.y0 * cs - bh / 2) : sh - m - (b.y1 + 1) * cs;
   clampView();
 }
 
+// 工房を画面の真ん中に（始め・読み込み・H）
+function fitView() {
+  if (!state.world) return;
+  showBox(workshopBox());
+}
+
+// 盤の端は画面の真ん中まで動かせる（端の工房も真ん中で見られる）
 function clampView() {
   const w = state.world;
   if (!w) return;
   const { sw, sh } = stageSize();
   const bw = w.W * state.cs;
   const bh = w.H * state.cs;
-  const m = 60;
-  // 盤が画面より小さい向きは真ん中に置く
-  if (bw + 2 * m <= sw) state.ox = Math.round((sw - bw) / 2);
-  else state.ox = Math.min(m, Math.max(sw - bw - m, state.ox));
-  if (bh + 2 * m <= sh) state.oy = Math.round((sh - bh) / 2);
-  else state.oy = Math.min(m, Math.max(sh - bh - m, state.oy));
+  if (TRIAL && bw <= sw && bh <= sh) {
+    state.ox = Math.round((sw - bw) / 2);
+    state.oy = Math.round((sh - bh) / 2);
+    return;
+  }
+  state.ox = Math.min(Math.round(sw / 2), Math.max(Math.round(sw / 2 - bw), state.ox));
+  state.oy = Math.min(Math.round(sh / 2), Math.max(Math.round(sh / 2 - bh), state.oy));
 }
 
 function cellAt(px, py) {
@@ -489,6 +522,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'f' || k === 'F') cycleSpeed();
   else if (k === 'v' || k === 'V') cycleOverlay();
   else if (k === 'r' || k === 'R') rotate();
+  else if (k === 'h' || k === 'H' || k === 'Home') fitView();
   else if ((k === 'e' || k === 'E') && !TRIAL) toggleAlchMode();
   else if (/^[1-9]$/.test(k)) {
     const id = tabList(state.tab)[Number(k) - 1];
@@ -812,6 +846,8 @@ function renderSlots() {
     const label = document.createElement('span');
     label.textContent = nameOf(state.tab, id);
     b.append(label);
+    b.setAttribute('aria-label', nameOf(state.tab, id));
+    b.dataset.act = `hand:${state.tab}:${id}`;
     if (!TRIAL) {
       const tag = slotTag(state.tab, id);
       if (tag) b.append(el('em', tag.cls, tag.text));
@@ -975,7 +1011,7 @@ function card(drawFn, title, lines, chips = []) {
 // 合わせ表（ゼリー）：左の2つを隣に並べると、右の1つになる。液体は 8 で1つ。まだ作っていない物も出す
 function recipeBox() {
   const box = el('div', 'recipes');
-  box.append(el('div', 'recipes-title', '合わせ表（液体は 8 で1つ）'));
+  box.append(el('div', 'recipes-title', '合わせ表・液体は 8 で1つ'));
   const made = state.g?.world.stats.made ?? {};
   for (const [a, b, out] of RECIPES) {
     const row = el('div', 'recipe');
@@ -1092,8 +1128,8 @@ function handCard(h) {
       lines.push(`付与して置く：${ALCH_TEXT[h.id].on}`);
       const have = invCount(state.g, 'alch', h.id);
       lines.push(have ? `手持ち ${have}` : `手持ちが無いので、置くと ${fmtSilver(ALCH[h.id].price)}で買う`);
-      if (rune) lines.push(`置くと付与剤1つと金箔1つを使う（いま ${agentCount(state.g)} と ${matCount(state.g, 'leaf')}）。外すと戻る`);
-      else lines.push(`置くと付与剤を1つ使う（いま ${agentCount(state.g)}）。外すと戻る`);
+      if (rune) lines.push(`置くと付与剤1つと金箔1つを使う。いま付与剤 ${agentCount(state.g)}・金箔 ${matCount(state.g, 'leaf')}。外すと戻る`);
+      else lines.push(`置くと付与剤を1つ使う。いま ${agentCount(state.g)}。外すと戻る`);
     }
     lines.push(state.g.flags.rune ? 'E で置き方を切り替える：素で落とす・付与して置く・刻印して置く' : 'E で「素で落とす」と「付与して置く」を切り替える');
     if (rune) chips.push(attrChip(state.rune));
@@ -1126,7 +1162,7 @@ function handCard(h) {
       const have = invCount(state.g, 'tool', h.id);
       const price = TOOL_PRICE_OF(h.id);
       if (h.id === 'skylight') lines.push(have ? `手持ち ${have}` : `置くと星のレンズ ${SKYLIGHT_COST.lens}つと金箔 ${SKYLIGHT_COST.leaf}つを使う。外すと戻る`);
-      else lines.push(have ? `手持ち ${have}` : price ? `手持ちが無いので、置くと ${fmtSilver(price)}で買う` : '只');
+      else lines.push(have ? `手持ち ${have}` : price ? `手持ちが無いので、置くと ${fmtSilver(price)}で買う` : 'ただ');
     }
   } else {
     lines.push(ITEM_TEXT[h.id]);
@@ -1149,7 +1185,7 @@ function openPopup(cell) {
   const grid = document.createElement('div');
   grid.className = 'pick';
   if (f.k === 'store') {
-    title.textContent = TRIAL ? '倉庫が下へ出す物。試し場の倉庫は減らない' : '倉庫が下へ出す物（1拍に1つ）';
+    title.textContent = TRIAL ? '倉庫が下へ出す物。試し場の倉庫は減らない' : '倉庫が下へ出す物。1拍に1つ';
     const none = document.createElement('button');
     none.className = 'mini';
     none.textContent = 'なし';
@@ -1205,8 +1241,9 @@ function closePopup() {
 }
 
 // ---- 窓（お手本・用語集・設定） ----
-function openModal(title, body) {
+function openModal(title, body, opt = {}) {
   $('#modal-title').textContent = title;
+  $('#modal .win').classList.toggle('wide', !!opt.wide);
   const b = $('#modal-body');
   b.replaceChildren(...body);
   if ($('#modal').hidden) state.wasPaused = state.paused;
@@ -1262,14 +1299,167 @@ function samplesWindow() {
   openModal('お手本', list);
 }
 
-function glossaryWindow() {
-  const out = [];
+// 銀貨
+function silverCoin(g, cx, cy, r) {
+  g.fillStyle = '#e8e8f2';
+  g.beginPath();
+  g.arc(cx, cy, r, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#8d8da3';
+  g.lineWidth = Math.max(1.2, r * 0.18);
+  g.stroke();
+  g.fillStyle = '#8d8da3';
+  g.fillRect(cx - r * 0.1, cy - r * 0.52, r * 0.2, r * 1.04);
+}
+
+// 用語集の言葉の絵（盤の物で描けない言葉）
+function termArt(g, kind, s) {
+  const c = s / 2;
+  const papers = (n) => {
+    const k = s / n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) paperArt(g, x * k, y * k, k, x, y);
+    return k;
+  };
+  const arrowDown = (x, y0, y1, col, w) => {
+    g.strokeStyle = col;
+    g.fillStyle = col;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(x, y0);
+    g.lineTo(x, y1 - w * 2);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - w * 2.2, y1 - w * 2.6);
+    g.lineTo(x + w * 2.2, y1 - w * 2.6);
+    g.lineTo(x, y1);
+    g.closePath();
+    g.fill();
+  };
+  if (kind === 'ghost') {
+    // 見本：紫の点線のマスと、落とす所の ↓
+    papers(2);
+    g.setLineDash([s * 0.07, s * 0.05]);
+    g.strokeStyle = 'rgba(110,60,200,0.85)';
+    g.lineWidth = Math.max(1.5, s * 0.05);
+    g.strokeRect(c * 0.12, c * 1.12, c * 0.76, c * 0.76);
+    g.setLineDash([]);
+    g.globalAlpha = 0.55;
+    drawMachine(g, { m: 'undine', dir: 1, st: 'idle' }, c * 0.18, c * 1.18, c * 0.64, 0);
+    g.globalAlpha = 1;
+    arrowDown(c * 1.5, c * 0.2, c * 1.7, '#7b4fd6', Math.max(1.5, s * 0.05));
+  } else if (kind === 'tick') {
+    // 刻み：1刻みで1マス落ちる
+    const k = s / 2;
+    for (let y = 0; y < 2; y++) paperArt(g, k * 0.5, y * k, k, 0, y);
+    g.globalAlpha = 0.35;
+    drawReagent(g, 'undine', k * 0.5, 0, k);
+    g.globalAlpha = 1;
+    drawReagent(g, 'undine', k * 0.5, k, k);
+    arrowDown(k * 1.75, k * 0.3, k * 1.4, '#6b5638', Math.max(1.2, s * 0.04));
+  } else if (kind === 'beat') {
+    // 拍：上の段と同じ点。3つ数えて4つ目で働く
+    for (let k = 0; k < 4; k++) {
+      const on = k === 3;
+      g.fillStyle = on ? '#7b4fd6' : '#c2a97e';
+      g.beginPath();
+      g.arc(s * (0.14 + k * 0.24), s * 0.5, s * (on ? 0.11 : 0.075), 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (kind === 'silver') {
+    silverCoin(g, s * 0.4, s * 0.58, s * 0.3);
+    silverCoin(g, s * 0.62, s * 0.42, s * 0.3);
+  } else if (kind === 'research') {
+    // 研究：研究帳（開いた本としおり）
+    g.fillStyle = '#7b4fd6';
+    g.fillRect(s * 0.47, s * 0.12, s * 0.06, s * 0.8);
+    for (const sx of [-1, 1]) {
+      g.fillStyle = '#f6eeda';
+      g.strokeStyle = '#4a3420';
+      g.lineWidth = Math.max(1, s * 0.03);
+      g.beginPath();
+      g.moveTo(s * 0.5, s * 0.26);
+      g.quadraticCurveTo(s * (0.5 + sx * 0.2), s * 0.16, s * (0.5 + sx * 0.42), s * 0.22);
+      g.lineTo(s * (0.5 + sx * 0.42), s * 0.8);
+      g.quadraticCurveTo(s * (0.5 + sx * 0.2), s * 0.74, s * 0.5, s * 0.84);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.strokeStyle = 'rgba(74,52,32,0.45)';
+      for (let k = 0; k < 4; k++) line(g, s * (0.5 + sx * 0.1), s * (0.36 + k * 0.11), s * (0.5 + sx * 0.34), s * (0.34 + k * 0.11));
+    }
+    g.fillStyle = '#9b6ef0';
+    star(g, s * 0.8, s * 0.16, s * 0.12);
+    g.fill();
+  } else if (kind === 'section') {
+    // 区画：開いた所と、まだ開いていない所
+    const k = s / 2;
+    paperArt(g, 0, k, k, 0, 1);
+    paperArt(g, k, k, k, 1, 1);
+    drawRock(g, 0, 0, k, 0, 0);
+    drawRock(g, k, 0, k, 1, 0);
+    g.strokeStyle = 'rgba(150,60,40,0.7)';
+    g.lineWidth = Math.max(1, s * 0.03);
+    g.setLineDash([s * 0.08, s * 0.05]);
+    line(g, k, 0, k, s);
+    line(g, 0, k, s, k);
+    g.setLineDash([]);
+    g.fillStyle = 'rgba(246,238,218,0.95)';
+    g.strokeStyle = '#8a7350';
+    roundRect(g, k * 0.55, k * 0.3, k * 0.9, k * 0.4, k * 0.2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#6b5638';
+    g.fillRect(k * 0.92, k * 0.42, k * 0.16, k * 0.16);
+  } else if (kind === 'view') {
+    // 見え方：目と、重ねたエーテル
+    papers(2);
+    const gr = g.createRadialGradient(c, c, 0, c, c, c);
+    gr.addColorStop(0, 'rgba(155,110,240,0.6)');
+    gr.addColorStop(1, 'rgba(155,110,240,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = '#5b3aa8';
+    g.fillStyle = '#f6eeda';
+    g.lineWidth = Math.max(1.5, s * 0.05);
+    g.beginPath();
+    g.moveTo(s * 0.1, c);
+    g.quadraticCurveTo(c, s * 0.12, s * 0.9, c);
+    g.quadraticCurveTo(c, s * 0.88, s * 0.1, c);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#5b3aa8';
+    g.beginPath();
+    g.arc(c, c, s * 0.13, 0, Math.PI * 2);
+    g.fill();
+  } else if (kind === 'trial') {
+    // 試し場：何でも置ける紙の盤
+    const k = papers(3);
+    drawReagent(g, 'salamander', 0, 0, k);
+    drawItem(g, 'sand', k * 2, 0, k);
+    drawMachine(g, { m: 'dryad', dir: 1, st: 'idle' }, k, k, k, 0);
+    drawTool(g, { k: 'source', dir: 1 }, 0, k * 2, k);
+    drawItem(g, 'water', k * 2, k * 2, k);
+    g.setLineDash([s * 0.07, s * 0.05]);
+    g.strokeStyle = '#7b4fd6';
+    g.lineWidth = Math.max(1.2, s * 0.04);
+    g.strokeRect(1, 1, s - 2, s - 2);
+    g.setLineDash([]);
+  }
+}
+
+// 用語集は種類ごとのタブ（長い一覧を流さない）
+const GLOSSARY_TABS = ['言葉', '属性', '錬金素材', '道具', '素材'];
+function glossaryWindow(tab = '言葉') {
+  if (typeof tab !== 'string') tab = '言葉';
+  const grid = el('div', 'gl-grid');
+  const out = [tabRow(GLOSSARY_TABS.map((k) => ({ key: k, label: k })), tab, (k) => glossaryWindow(k)), grid];
+  let skip = false;
   const sec = (name) => {
-    const h = document.createElement('h3');
-    h.textContent = name;
-    out.push(h);
+    skip = name !== tab;
   };
   const row = (drawFn, title, text, chips = []) => {
+    if (skip) return;
     const d = document.createElement('div');
     d.className = 'gl';
     d.append(slotCanvas(36, drawFn));
@@ -1279,7 +1469,7 @@ function glossaryWindow() {
     t.append(b, ...chips);
     for (const x of [].concat(text)) t.append(p('', x));
     d.append(t);
-    out.push(d);
+    grid.append(d);
   };
   sec('言葉');
   for (const tm of TERMS) {
@@ -1313,7 +1503,7 @@ function glossaryWindow() {
           drawTool(g, { k: 'feeder', m: 'undine', dir: 1 }, 0, 0, s);
           stateBadge(g, 'nosilver', 0, 0, s);
         } else drawMachine(g, { m: 'dryad', dir: 1, st: ic.id }, 0, 0, s, 0); // 印も描かれる
-      }
+      } else termArt(g, ic.kind, s);
     };
     row(drawFn, tm.term, tm.text);
   }
@@ -1340,7 +1530,7 @@ function glossaryWindow() {
     const d = ITEMS[id];
     row((g, s) => drawItem(g, id, 0, 0, s), d.name, [ITEM_TEXT[id], d.price ? `売ると ${fmtSilver(d.price)}` : ''].filter(Boolean), [attrChip(d.attr)]);
   }
-  openModal('用語集', out);
+  openModal('用語集', out, { wide: true });
 }
 
 function settingsWindow() {
@@ -1407,7 +1597,7 @@ function settingsWindow() {
     const t = document.createElement('div');
     const b = document.createElement('b');
     b.textContent = 'はじめから';
-    t.append(b, p('muted', TEST_CH ? `テストモード（${TEST_CH}章の始め）をやり直す` : '工房を最初からやり直す（今の工房は消える）'));
+    t.append(b, p('muted', TEST_CH ? `テストモードを ${TEST_CH}章の始めからやり直す` : '工房を最初からやり直す。今の工房は消える'));
     const btn = document.createElement('button');
     btn.className = 'btn small';
     btn.textContent = 'やり直す';
@@ -1426,7 +1616,7 @@ function settingsWindow() {
     const tl = document.createElement('a');
     tl.href = '?trial';
     tl.target = '_blank';
-    tl.textContent = '試し場を開く（何でも置ける。本編の工房とは別）';
+    tl.textContent = '試し場を開く。何でも置ける、本編とは別の盤';
     out.push(tl);
   }
   out.push(p('muted', `版 ${VERSION}`));
@@ -1460,7 +1650,7 @@ const ui = {
   },
   onBuySection(sx, sy) {
     sfx.open();
-    toast(`区画を開いた（−${sectionCost(sx, sy).coins} 銀）`);
+    toast(`区画を開いた　−${fmtSilver(sectionCost(sx, sy).coins)}`);
     saveNow();
   },
 };
@@ -1504,7 +1694,7 @@ function onResearch(id) {
   sfx.done();
   state.researchAt = performance.now();
   const chips = [];
-  if (r.reward.coins) chips.push(el('b', 'gold', `＋${r.reward.coins} 銀`));
+  if (r.reward.coins) chips.push(el('b', 'gold', `＋${fmtSilver(r.reward.coins)}`));
   if (r.reward.agent) chips.push(el('b', 'violet', `付与剤 ＋${r.reward.agent}`));
   for (const m of r.unlock.alch ?? []) chips.push(el('b', '', `開いた：${ALCH[m].short}`));
   for (const k of r.unlock.tool ?? []) chips.push(el('b', '', `開いた：${TOOLS[k].name}`));
@@ -1551,7 +1741,7 @@ function drawSections(sw, sh) {
       const cy = state.oy + (sy + 0.5) * SEC_H * cs;
       if (cx < -100 || cy < -60 || cx > sw + 100 || cy > sh + 60) continue;
       const cost = sectionCost(sx, sy);
-      const text = st === 'later' ? '4章から' : `＋ ${cost.coins} 銀`;
+      const text = st === 'later' ? '4章から' : `＋ ${fmtSilver(cost.coins)}`;
       ctx.font = 'bold 15px system-ui, sans-serif';
       const tw = ctx.measureText(text).width + 28;
       ctx.fillStyle = st === 'buy' ? 'rgba(60,46,20,0.94)' : 'rgba(246,238,218,0.94)';
@@ -1583,9 +1773,9 @@ function sectionCard() {
   const [sx, sy] = sectionOf(h.x, h.y);
   const st = sectionState(state.g, sx, sy);
   const cost = sectionCost(sx, sy);
-  const lines = ['まだ開いていない区画（16×8 マス）'];
+  const lines = ['まだ開いていない区画。16×8 マス'];
   if (st === 'buy') lines.push(`${fmtSilver(cost.coins)}で開ける。クリックで開く窓`);
-  else if (st === 'poor') lines.push(`${fmtSilver(cost.coins)}で開ける（銀が足りない）`);
+  else if (st === 'poor') lines.push(`${fmtSilver(cost.coins)}で開ける。銀が足りない`);
   else if (st === 'later') lines.push('上の段は 4章から開ける');
   else lines.push('開いた区画の隣だけ開ける');
   return card((g, s) => {
@@ -1626,18 +1816,18 @@ function slotTag(kind, id) {
     return q ? { cls: 'have', text: fmtRate(perMinute(q)) } : null;
   }
   if (kind === 'alch') {
-    if (state.alchMode === 'raw') return { cls: 'price', text: `${ALCH[id].price}銀` };
+    if (state.alchMode === 'raw') return { cls: 'price', text: fmtSilver(ALCH[id].price) };
     if (!g.flags.enchant) return { cls: 'lock', text: '2章' };
     if (state.alchMode === 'rune' && !g.flags.rune) return { cls: 'lock', text: '5章' };
     const have = invCount(g, 'alch', id);
-    return have ? { cls: 'have', text: `×${have}` } : { cls: 'price', text: `${ALCH[id].price}銀` };
+    return have ? { cls: 'have', text: `×${have}` } : { cls: 'price', text: fmtSilver(ALCH[id].price) };
   }
-  if (id === 'wall') return { cls: 'have', text: '只' };
+  if (id === 'wall') return { cls: 'have', text: 'ただ' };
   const have = invCount(g, 'tool', id);
   if (have) return { cls: 'have', text: `×${have}` };
   if (id === 'skylight') return { cls: 'price', text: `レ${SKYLIGHT_COST.lens}箔${SKYLIGHT_COST.leaf}` };
   const price = TOOL_PRICE[id] ?? 0;
-  return { cls: 'price', text: price ? `${price}銀` : '只' };
+  return { cls: 'price', text: price ? fmtSilver(price) : 'ただ' };
 }
 
 // 錬金素材のタブ：「素で落とす」「付与して置く」
@@ -1758,6 +1948,18 @@ function setupMode() {
     },
     toast: (t, kind) => toast(t, kind),
     ending: () => endingWindow(ui),
+    // 見本のマスが画面の外なら、見えるように盤を動かす
+    show(cells) {
+      if (!cells.length) return;
+      const b = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
+      for (const c of cells) {
+        b.x0 = Math.min(b.x0, c.x);
+        b.y0 = Math.min(b.y0, c.y - 1);
+        b.x1 = Math.max(b.x1, c.x);
+        b.y1 = Math.max(b.y1, c.y);
+      }
+      showBox(b, true);
+    },
     sfx,
   });
   $('#agent-icon').replaceWith(Object.assign(slotCanvas(20, (g, s) => drawItem(g, 'aliquid', 0, 0, s)), { id: 'agent-icon' }));
@@ -1819,22 +2021,7 @@ function buildTop() {
     rune: (g, s) => drawMachine(g, { m: 'slime', dir: 1, st: 'work', mode: 'rune', rune: 'gold' }, 0, 0, s, 1),
   };
   for (const b of document.querySelectorAll('#modes button')) b.prepend(slotCanvas(24, modeArt[b.dataset.mode]));
-  $('#silver-icon').replaceWith(
-    Object.assign(
-      slotCanvas(20, (g, s) => {
-        g.fillStyle = '#e8e8f2';
-        g.beginPath();
-        g.arc(s / 2, s / 2, s * 0.42, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = '#8d8da3';
-        g.lineWidth = 1.5;
-        g.stroke();
-        g.fillStyle = '#8d8da3';
-        g.fillRect(s * 0.46, s * 0.28, s * 0.08, s * 0.44);
-      }),
-      { id: 'silver-icon' },
-    ),
-  );
+  $('#silver-icon').replaceWith(Object.assign(slotCanvas(20, (g, s) => silverCoin(g, s / 2, s / 2, s * 0.42)), { id: 'silver-icon' }));
 }
 
 if (TRIAL) {
@@ -1859,6 +2046,31 @@ requestAnimationFrame(frame);
 
 // テスト・確かめ用
 // advance(n)：n 刻み進めて描き直す（画面が裏にあって動かないときの確かめ用）
+// 今の画面を文字で返す（確かめ・下請けの試し遊び用）
+window.describeUI = () => {
+  const g = state.g;
+  const w = state.world;
+  const r = !TRIAL && g ? currentResearch(g) : null;
+  return {
+    mode: TRIAL ? 'trial' : 'game',
+    chapter: g?.ch ?? null,
+    research: r ? { id: r.id, name: r.name, needs: w.research.needs, got: w.research.got } : null,
+    coins: w.coins,
+    agents: !TRIAL && g ? agentCount(g) : null,
+    paused: state.paused,
+    speed: state.speed,
+    overlay: state.overlay,
+    tab: state.tab,
+    alchMode: state.alchMode,
+    hand: state.hand,
+    hover: state.hover,
+    framing: !!state.framing,
+    window: $('#modal').hidden ? null : $('#modal-title').textContent,
+    openSections: !TRIAL && g ? g.open.map((o, i) => (o ? [i % SEC_COLS, Math.floor(i / SEC_COLS)] : null)).filter(Boolean) : null,
+    view: { ox: state.ox, oy: state.oy, cs: state.cs },
+  };
+};
+
 window.__cw = {
   state,
   settings,

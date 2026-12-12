@@ -4,11 +4,11 @@
 export const ATTRS = {
   water: { name: '水', color: '#3b7be0', mark: 'drop' },
   fire: { name: '火', color: '#e0523b', mark: 'flame' },
-  cold: { name: '冷', color: '#8fd8f0', mark: 'snow' },
+  cold: { name: '冷', color: '#3fb0d8', mark: 'snow' },
   wood: { name: '木', color: '#4caf50', mark: 'leaf' },
   earth: { name: '土', color: '#a0703c', mark: 'stone' },
   gold: { name: '金', color: '#e6b422', mark: 'ring' },
-  wind: { name: '風', color: '#eef2f5', mark: 'swirl' },
+  wind: { name: '風', color: '#7f97ad', mark: 'swirl' },
   aether: { name: 'エーテル', color: '#9b6ef0', mark: 'star' },
 };
 

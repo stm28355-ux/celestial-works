@@ -29,8 +29,14 @@ function sync() {
     gs.id = id;
     gs.on = !!HINTS[id]?.tut;
     gs.ptr = 0;
+    gs.show = gs.on;
   }
   gs.check = id && gs.on ? ghostCheck(api.g, id) : null;
+  // 見本を出したときは、見本の所が見えるように盤を動かす（もう見えていれば動かさない）
+  if (gs.show && gs.check) {
+    gs.show = false;
+    api.show?.([...gs.check.cells, ...gs.check.drops]);
+  }
 }
 
 // 毎フレーム。4回/秒だけ見本と比べ、変わったときだけ欄を描き直す
@@ -137,6 +143,7 @@ function render() {
   t.title = '盤に、動く形の見本を重ねる';
   t.addEventListener('click', () => {
     gs.on = !gs.on;
+    gs.show = gs.on;
     api.sfx.open();
     goalTick(performance.now(), true);
   });
@@ -247,7 +254,7 @@ function placeWalls() {
     if (placeCheck(g, c.x, c.y, hand).ok && placeAt(g, c.x, c.y, hand).ok) n += 1;
   }
   if (n) api.sfx.place();
-  api.toast(n ? `壁を ${n} 置いた` : '置けるマスが無い（物が乗っている）', n ? '' : 'ng');
+  api.toast(n ? `壁を ${n} 置いた` : '置けるマスが無い。物が乗っている', n ? '' : 'ng');
   api.changed();
   goalTick(performance.now(), true);
 }
