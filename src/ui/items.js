@@ -111,10 +111,13 @@ const ITEM_ART = {
     ctx.stroke();
   },
   aether(ctx, s) {
-    ctx.fillStyle = 'rgba(155,110,240,0.35)';
+    ctx.fillStyle = 'rgba(155,110,240,0.45)';
     ctx.beginPath();
     ctx.arc(s * 0.5, s * 0.5, s * 0.36, 0, Math.PI * 2);
     ctx.fill();
+    // 紙の上でも見えるよう、星に濃い紫の縁
+    ctx.fillStyle = '#6b3fc0';
+    star(ctx, s * 0.5, s * 0.5, s * 0.35);
     ctx.fillStyle = '#c9a8ff';
     star(ctx, s * 0.5, s * 0.5, s * 0.3);
     ctx.fillStyle = '#fff';

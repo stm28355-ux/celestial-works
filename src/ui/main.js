@@ -27,7 +27,7 @@ import { VERSION } from '../version.js';
 import { endingWindow, journalWindow, needChip, recordsWindow, researchBook, sectionWindow, shopWindow } from './book.js';
 import { el, slotCanvas } from './dom.js';
 import { drawGhost, ghostHover, goalTick, initGoal, noteDrop } from './goal.js';
-import { drawBlueprint, drawBoard, drawDesignDesk, drawMachine, drawReagent, drawTool, rockArt as drawRock, stateBadge, toolState } from './draw.js';
+import { drawBlueprint, drawBoard, drawDesignDesk, drawMachine, drawReagent, drawTool, paperArt, rockArt as drawRock, stateBadge, toolState } from './draw.js';
 import { cellLines, designWindow, dropBlueprint, handLines } from './design.js';
 import { BP_MAX, perMinute } from '../core/blueprint.js';
 import { fmtAether, fmtAmount, fmtDelta, fmtRate, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
@@ -336,7 +336,7 @@ function drawFrame(time) {
   ctx.save();
   ctx.fillStyle = 'rgba(31,79,143,0.25)';
   ctx.fillRect(px, py, w * cs, h * cs);
-  ctx.strokeStyle = '#d8e9ff';
+  ctx.strokeStyle = '#1f4f8f';
   ctx.lineWidth = 2;
   ctx.setLineDash([6, 4]);
   ctx.lineDashOffset = -((time * 12) % 10);
@@ -347,9 +347,9 @@ function drawFrame(time) {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    ctx.strokeStyle = 'rgba(246,238,218,0.95)';
     ctx.strokeText(`${w}×${h}`, px + 2, py - 2);
-    ctx.fillStyle = '#d8e9ff';
+    ctx.fillStyle = '#1f4f8f';
     ctx.fillText(`${w}×${h}`, px + 2, py - 2);
   }
   ctx.restore();
@@ -662,9 +662,12 @@ function render(time) {
         ctx.fillRect(px, py, cs, cs);
       }
     }
-    ctx.strokeStyle = '#fff';
+    ctx.strokeStyle = '#3b2a1a';
     ctx.lineWidth = 2;
     ctx.strokeRect(px + 1, py + 1, cs - 2, cs - 2);
+    ctx.strokeStyle = 'rgba(255,250,235,0.9)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px + 2.5, py + 2.5, cs - 5, cs - 5);
   }
   if (state.denyAt && performance.now() - state.denyAt.t < 300) {
     const { x, y } = state.denyAt;
@@ -681,8 +684,8 @@ function render(time) {
     const y0 = state.oy + (s.y + 0.5) * cs;
     const py = y0 - (1 - (1 - k) ** 2) * (y0 + cs * 2);
     const tail = ctx.createLinearGradient(px, y0, px, py);
-    tail.addColorStop(0, 'rgba(155,110,240,0)');
-    tail.addColorStop(1, `rgba(201,180,255,${0.8 * (1 - k)})`);
+    tail.addColorStop(0, 'rgba(123,79,214,0)');
+    tail.addColorStop(1, `rgba(150,105,235,${0.9 * (1 - k)})`);
     ctx.strokeStyle = tail;
     ctx.lineWidth = Math.max(2, cs * 0.18);
     ctx.beginPath();
@@ -1288,6 +1291,20 @@ function glossaryWindow() {
       else if (ic.kind === 'item') drawItem(g, ic.id, 0, 0, s);
       else if (ic.kind === 'tool') drawTool(g, { k: ic.id, dir: 1 }, 0, 0, s);
       else if (ic.kind === 'bp') drawBlueprint(g, { ports: [{ side: 'up', kind: 'in', item: 'sand' }, { side: 'down', kind: 'out', item: 'pane', amt: 1 }] }, 0, 0, s);
+      else if (ic.kind === 'rune') drawMachine(g, { m: 'slime', dir: 1, st: 'idle', mode: 'rune', rune: 'gold' }, 0, 0, s, 0);
+      else if (ic.kind === 'workshop') {
+        // 羊皮紙の工房：壁の床と、落ちる水玉
+        const c = s / 3;
+        for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) paperArt(g, x * c, y * c, c, x, y);
+        for (let x = 0; x < 3; x++) {
+          g.save();
+          g.translate(x * c, 2 * c);
+          drawTool(g, 'wall', 0, 0, c, { bx: x, by: 2, nb: { l: x > 0, r: x < 2, d: true } });
+          g.restore();
+        }
+        drawItem(g, 'water', c, c, c);
+        drawReagent(g, 'undine', c, 0, c);
+      }
       else if (ic.kind === 'attr') {
         g.fillStyle = ATTRS.water.color;
         drawMark(g, 'water', s / 2, s / 2, s * 0.36);
@@ -1526,17 +1543,6 @@ function drawSections(sw, sh) {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  // 閉じた区画の境め（点線）
-  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([4, 6]);
-  for (let sy = 0; sy < SEC_ROWS; sy++) {
-    for (let sx = 0; sx < SEC_COLS; sx++) {
-      if (sectionState(g, sx, sy) === 'open') continue;
-      ctx.strokeRect(state.ox + sx * SEC_W * cs + 0.5, state.oy + sy * SEC_H * cs + 0.5, SEC_W * cs - 1, SEC_H * cs - 1);
-    }
-  }
-  ctx.setLineDash([]);
   for (let sy = 0; sy < SEC_ROWS; sy++) {
     for (let sx = 0; sx < SEC_COLS; sx++) {
       const st = sectionState(g, sx, sy);
@@ -1548,23 +1554,23 @@ function drawSections(sw, sh) {
       const text = st === 'later' ? '4章から' : `＋ ${cost.coins} 銀`;
       ctx.font = 'bold 15px system-ui, sans-serif';
       const tw = ctx.measureText(text).width + 28;
-      ctx.fillStyle = st === 'buy' ? 'rgba(60,46,20,0.92)' : 'rgba(30,26,38,0.85)';
-      ctx.strokeStyle = st === 'buy' ? '#f2cf4e' : '#5a5070';
+      ctx.fillStyle = st === 'buy' ? 'rgba(60,46,20,0.94)' : 'rgba(246,238,218,0.94)';
+      ctx.strokeStyle = st === 'buy' ? '#f2cf4e' : '#8a7350';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.roundRect(cx - tw / 2, cy - 16, tw, 32, 16);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = st === 'buy' ? '#f2cf4e' : '#8a809e';
+      ctx.fillStyle = st === 'buy' ? '#f2cf4e' : '#6b5638';
       ctx.fillText(text, cx, cy + 1);
       if (st === 'later') {
         // 錠前
-        ctx.strokeStyle = '#8a809e';
+        ctx.strokeStyle = '#6b5638';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(cx, cy - 30, 6, Math.PI, 0);
         ctx.stroke();
-        ctx.fillStyle = '#8a809e';
+        ctx.fillStyle = '#6b5638';
         ctx.fillRect(cx - 8, cy - 30, 16, 12);
       }
     }
@@ -1799,7 +1805,7 @@ function buildTop() {
     // 小さな丸い素と、落ちる向きの矢印
     raw: (g, s) => {
       drawReagent(g, 'undine', s * 0.18, 0, s * 0.64);
-      g.fillStyle = '#cbb8ee';
+      g.fillStyle = '#6b4fb0';
       g.beginPath();
       g.moveTo(s * 0.28, s * 0.68);
       g.lineTo(s * 0.72, s * 0.68);

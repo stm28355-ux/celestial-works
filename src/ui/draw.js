@@ -28,7 +28,7 @@ export function drawTool(ctx, f, x, y, s, opt = {}) {
   ctx.lineJoin = 'round';
   const lw = Math.max(1, s * 0.06);
   const k = f.k ?? f;
-  if (k === 'wall') wallArt(ctx, s, opt.bx ?? 0, opt.by ?? 0);
+  if (k === 'wall') wallArt(ctx, s, opt.bx ?? 0, opt.by ?? 0, opt.nb);
   else if (k === 'sell') {
     ctx.fillStyle = '#8a5a2b';
     roundRect(ctx, s * 0.06, s * 0.18, s * 0.88, s * 0.76, s * 0.06);
@@ -151,35 +151,92 @@ export function drawTool(ctx, f, x, y, s, opt = {}) {
   ctx.restore();
 }
 
-// まだ開いていない区画の岩（積んだ壁と見分けるため、暗い土の色に石の粒）
-export function rockArt(ctx, x, y, s, bx, by) {
-  ctx.fillStyle = '#19141f';
-  ctx.fillRect(x, y, s, s);
-  let h = ((bx + 1) * 73856093) ^ ((by + 1) * 19349663);
-  const rnd = () => {
-    h = (h * 1103515245 + 12345) & 0x7fffffff;
-    return h / 0x7fffffff;
-  };
-  // 大きめの石を1つ（マスごとに場所と大きさを変える）。粒は少なく、静かに
-  if (rnd() < 0.55) {
-    ctx.fillStyle = '#211b29';
-    ctx.beginPath();
-    ctx.ellipse(x + (0.25 + rnd() * 0.5) * s, y + (0.3 + rnd() * 0.4) * s, s * (0.18 + rnd() * 0.14), s * (0.12 + rnd() * 0.08), 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
+// 絵の方向（④ 12/12）：盤は B「錬金術師の図譜」（羊皮紙・方眼・斜線の壁）、部品は A「星灯りの工房」（光る札・濃淡の液体・星の粒のエーテル）
+const INK = '#4a3420';
+export const PAPER = '#ecdfc1';
+// マスごとに決まった乱数（0〜1）
+export function hash(x, y, k = 0) {
+  let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function wallArt(ctx, s, bx, by) {
-  ctx.fillStyle = '#4a4458';
+// まだ開いていない区画の岩：交差する淡い斜線（まだ描かれていない所）。線は盤全体でつながる
+export function rockArt(ctx, x, y, s, bx, by) {
+  ctx.fillStyle = '#ccb68c';
+  ctx.fillRect(x, y, s, s);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, s, s);
+  ctx.clip();
+  ctx.lineWidth = 1;
+  const step = s / 2;
+  ctx.strokeStyle = 'rgba(74,52,32,0.2)';
+  const k0 = Math.floor((bx + by) * 2) - 1;
+  for (let k = k0; k <= k0 + 5; k++) {
+    const c = k * step - (bx + by) * s; // 線：X + Y = c
+    line(ctx, x + c, y, x + c - s, y + s);
+  }
+  ctx.strokeStyle = 'rgba(74,52,32,0.12)';
+  const m0 = Math.floor((bx - by) * 2) - 3;
+  for (let k = m0; k <= m0 + 5; k++) {
+    const c = k * step - (bx - by) * s; // 線：X − Y = c
+    line(ctx, x + c, y, x + c + s, y + s);
+  }
+  ctx.restore();
+}
+
+// 積んだ壁：塊を斜線で埋め、外側の縁だけインクの線（nb：上下左右の隣も壁か）。斜線は盤全体でつながる
+function wallArt(ctx, s, bx, by, nb = {}) {
+  ctx.fillStyle = '#d2bd94';
   ctx.fillRect(0, 0, s, s);
-  ctx.strokeStyle = '#353042';
-  ctx.lineWidth = Math.max(1, s * 0.06);
-  const off = by % 2 ? s * 0.5 : 0;
-  line(ctx, 0, s * 0.5, s, s * 0.5);
-  line(ctx, off ? off : s * 0.02, 0, off ? off : s * 0.02, s * 0.5);
-  line(ctx, off ? s * 0.02 : s * 0.5, s * 0.5, off ? s * 0.02 : s * 0.5, s);
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  line(ctx, s * 0.06, s * 0.08, s * 0.94, s * 0.08);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, s, s);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(74,52,32,0.38)';
+  ctx.lineWidth = 1;
+  const step = s / 3;
+  const k0 = Math.floor((bx * s + by * s) / step) - 1;
+  for (let k = k0; k <= k0 + 7; k++) {
+    const c = k * step - bx * s - by * s;
+    line(ctx, c, 0, c - s, s);
+  }
+  ctx.restore();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = Math.max(1.2, s * 0.07);
+  const j = (k) => (hash(bx, by, k) - 0.5) * s * 0.05;
+  if (!nb.u) line(ctx, 0, j(1), s, j(2));
+  if (!nb.d) line(ctx, 0, s + j(3), s, s + j(4));
+  if (!nb.l) line(ctx, j(5), 0, j(6), s);
+  if (!nb.r) line(ctx, s + j(7), 0, s + j(8), s);
+}
+
+// 羊皮紙の地（粒・方眼）。1マスずつ。しみは盤ごとに後から重ねる
+export function paperArt(ctx, px, py, s, x, y) {
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(px, py, s, s);
+  ctx.fillStyle = 'rgba(110,80,40,0.18)';
+  for (let k = 0; k < 2; k++) ctx.fillRect(px + s * hash(x, y, 110 + k), py + s * hash(x, y, 120 + k), 1, 1);
+  ctx.fillStyle = 'rgba(120,90,50,0.12)';
+  ctx.fillRect(px, py, s, 1);
+  ctx.fillRect(px, py, 1, s);
+}
+// 古い紙のしみ：区画ごとに淡い丸いにじみを2つ
+function stainArt(g, w, cs) {
+  for (let sy = 0; sy < w.H / 8; sy++)
+    for (let sx = 0; sx < w.W / 16; sx++)
+      for (let k = 0; k < 2; k++) {
+        const cx = (sx * 16 + 16 * hash(sx, sy, 200 + k)) * cs;
+        const cy = (sy * 8 + 8 * hash(sx, sy, 210 + k)) * cs;
+        const r = cs * (3 + 5 * hash(sx, sy, 220 + k));
+        const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+        gr.addColorStop(0, 'rgba(170,125,60,0.1)');
+        gr.addColorStop(0.7, 'rgba(170,125,60,0.05)');
+        gr.addColorStop(1, 'rgba(170,125,60,0)');
+        g.fillStyle = gr;
+        g.fillRect(cx - r, cy - r, r * 2, r * 2);
+      }
 }
 
 // 置いた錬金素材（付与）。地の色の札に絵、紫の光の縁。止まると光が消える
@@ -187,17 +244,24 @@ export function drawMachine(ctx, f, x, y, s, glow = 0) {
   const p = PALETTE[f.m];
   ctx.save();
   if (f.st === 'starve') ctx.globalAlpha = 0.6;
-  if (glow > 0 && f.st !== 'starve') {
-    ctx.shadowColor = `rgba(190,150,255,${0.5 + glow * 0.5})`;
-    ctx.shadowBlur = s * (0.2 + glow * 0.4);
+  // 紫の光（働いた拍は強く）。止まると消える
+  if (f.st !== 'starve') {
+    ctx.shadowColor = `rgba(180,140,255,${0.6 + glow * 0.4})`;
+    ctx.shadowBlur = s * (0.3 + glow * 0.35);
   }
-  ctx.fillStyle = p.fill;
+  const grad = ctx.createLinearGradient(x, y, x, y + s);
+  grad.addColorStop(0, p.fill);
+  grad.addColorStop(1, p.deep);
+  ctx.fillStyle = grad;
   roundRect(ctx, x + s * 0.04, y + s * 0.04, s * 0.92, s * 0.92, s * 0.18);
   ctx.fill();
   ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  roundRect(ctx, x + s * 0.14, y + s * 0.11, s * 0.72, s * 0.15, s * 0.07);
+  ctx.fill();
   ctx.lineWidth = Math.max(1.5, s * 0.08);
   const rune = f.mode === 'rune' && f.rune ? ATTRS[f.rune] : null;
-  ctx.strokeStyle = f.st === 'starve' ? '#5b5866' : rune ? rune.color : `rgba(180,140,255,${0.7 + glow * 0.3})`;
+  ctx.strokeStyle = f.st === 'starve' ? '#5b5866' : rune ? rune.color : `rgba(205,175,255,${0.85 + glow * 0.15})`;
   roundRect(ctx, x + s * 0.06, y + s * 0.06, s * 0.88, s * 0.88, s * 0.16);
   ctx.stroke();
   if (rune && f.st !== 'starve') {
@@ -413,21 +477,74 @@ export function toolState(f) {
 
 // ---- 盤 ----
 // view：{ cs, ox, oy, sw, sh }（ox, oy は盤の左上の画面の位置、sw, sh は画面の大きさ）
+// 動かない地：羊皮紙・方眼・区画の点線・壁・岩。壁と岩の並びが変わったときだけ描き直す（盤ごと・大きさごと）
+const groundCache = new WeakMap();
+function groundKey(w) {
+  let h = 0;
+  for (let i = 0; i < w.f.length; i++) {
+    const f = w.f[i];
+    const v = f && f.t === 'wall' ? (f.rock ? 2 : 1) : 0;
+    h = (Math.imul(h, 31) + v + i * (v ? 7 : 0)) | 0;
+  }
+  return h;
+}
+function ground(ctx, w, cs) {
+  const dpr = Math.min(2, Math.max(1, ctx.getTransform().a));
+  const key = `${groundKey(w)}:${cs}:${dpr}`;
+  const old = groundCache.get(w);
+  if (old && old.key === key) return old.cv;
+  const cv = old?.cv ?? document.createElement('canvas');
+  cv.width = Math.round(w.W * cs * dpr);
+  cv.height = Math.round(w.H * cs * dpr);
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.lineCap = 'round';
+  const isW = (x, y) => x < 0 || y < 0 || x >= w.W || y >= w.H || w.f[y * w.W + x]?.t === 'wall';
+  for (let y = 0; y < w.H; y++)
+    for (let x = 0; x < w.W; x++) {
+      const f = w.f[y * w.W + x];
+      const px = x * cs;
+      const py = y * cs;
+      if (f && f.t === 'wall' && f.rock) rockArt(g, px, py, cs, x, y);
+      else if (f && f.t === 'wall') {
+        g.save();
+        g.translate(px, py);
+        wallArt(g, cs, x, y, { u: isW(x, y - 1), d: isW(x, y + 1), l: isW(x - 1, y), r: isW(x + 1, y) });
+        g.restore();
+      } else paperArt(g, px, py, cs, x, y);
+    }
+  stainArt(g, w, cs);
+  // 区画の境は赤茶の点線（図版の枠）
+  g.strokeStyle = 'rgba(150,60,40,0.45)';
+  g.lineWidth = 1;
+  g.setLineDash([6, 4]);
+  for (let y = 8; y < w.H; y += 8) line(g, 0, y * cs, w.W * cs, y * cs);
+  for (let x = 16; x < w.W; x += 16) line(g, x * cs, 0, x * cs, w.H * cs);
+  g.setLineDash([]);
+  // 盤の縁
+  g.strokeStyle = INK;
+  g.lineWidth = 2;
+  g.strokeRect(1, 1, w.W * cs - 2, w.H * cs - 2);
+  groundCache.set(w, { key, cv });
+  return cv;
+}
+
 export function drawBoard(ctx, w, view, o) {
   const { cs, ox, oy, sw, sh } = view;
-  ctx.fillStyle = '#15111d';
+  ctx.fillStyle = '#a88d63'; // 盤を置いた机
   ctx.fillRect(0, 0, sw, sh);
   const x0 = Math.max(0, Math.floor(-ox / cs));
   const y0 = Math.max(0, Math.floor(-oy / cs));
   const x1 = Math.min(w.W - 1, Math.floor((sw - ox) / cs));
   const y1 = Math.min(w.H - 1, Math.floor((sh - oy) / cs));
-  // 工房の壁（木の板）
-  ctx.fillStyle = '#2b2337';
+  // 羊皮紙の盤（盤のまわりに薄い影）
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = PAPER;
   ctx.fillRect(ox, oy, w.W * cs, w.H * cs);
-  ctx.strokeStyle = 'rgba(255,255,255,0.035)';
-  ctx.lineWidth = 1;
-  for (let x = x0; x <= x1 + 1; x++) line(ctx, ox + x * cs + 0.5, oy + y0 * cs, ox + x * cs + 0.5, oy + (y1 + 1) * cs);
-  for (let y = y0; y <= y1 + 1; y++) line(ctx, ox + x0 * cs, oy + y * cs + 0.5, ox + (x1 + 1) * cs, oy + y * cs + 0.5);
+  ctx.restore();
+  ctx.drawImage(ground(ctx, w, cs), ox, oy, w.W * cs, w.H * cs);
 
   const beatLen = w.beatLen;
   const sinceBeat = (w.tick - 1 + beatLen) % beatLen; // 直前の刻みが拍の何番目か
@@ -439,11 +556,7 @@ export function drawBoard(ctx, w, view, o) {
       const py = oy + y * cs;
       const c = w.c[i];
       const f = w.f[i];
-      if (f && f.t === 'wall') {
-        if (f.rock) rockArt(ctx, px, py, cs, x, y);
-        else drawTool(ctx, 'wall', px, py, cs, { bx: x, by: y });
-        continue;
-      }
+      if (f && f.t === 'wall') continue; // 地に描いてある
       if (c && !solidLike(c)) drawFluid(ctx, c, px, py, cs, o, w, i);
       if (c && solidLike(c)) solids.push([c, i]);
     }
@@ -462,6 +575,10 @@ export function drawBoard(ctx, w, view, o) {
     }
     const sx = ox + x * cs;
     const sy = oy + y * cs;
+    ctx.fillStyle = 'rgba(74,52,32,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(sx + cs / 2, sy + cs * 0.9, cs * 0.34, cs * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
     if (c.re) drawReagent(ctx, c.re, sx, sy, cs, c.dir);
     else drawItem(ctx, c.id, sx, sy, cs);
   }
@@ -491,6 +608,8 @@ export function drawBoard(ctx, w, view, o) {
 
 function drawFluid(ctx, c, px, py, cs, o, w, i) {
   const col = FLUID_COLOR[c.id];
+  const x = i % w.W;
+  const y = Math.floor(i / w.W);
   if (c.id === 'aether') {
     // 1 より薄い（仕掛けが使えず、消えていく）マスは、塗らずに斜線だけ
     const u = c.amt / AE;
@@ -500,22 +619,44 @@ function drawFluid(ctx, c, px, py, cs, o, w, i) {
       ctx.rect(px, py, cs, cs);
       ctx.clip();
       // 隣のマスとつながる斜線（1マスに1本）。薄いほど淡く
-      ctx.strokeStyle = `rgba(190,150,255,${0.12 + u * 0.25})`;
+      ctx.strokeStyle = `rgba(120,70,210,${0.2 + u * 0.35})`;
       ctx.lineWidth = Math.max(1, cs * 0.06);
       for (const t of [-0.5, 0.5]) line(ctx, px + t * cs, py + cs, px + (t + 1) * cs, py);
       ctx.restore();
       return;
     }
-    // 紫の濃さ（D5）。3段：1、2〜4、5〜8
-    const level = u < 2 ? 0.24 : u < 5 ? 0.44 : 0.66;
-    ctx.fillStyle = `rgba(155,110,240,${level})`;
+    // 紫の濃さ（D5）。3段：1、2〜4、5〜8。真ん中が明るい光と、瞬く星の粒（濃いほど多い）
+    const level = u < 2 ? 0.26 : u < 5 ? 0.46 : 0.66;
+    const g = ctx.createRadialGradient(px + cs / 2, py + cs / 2, cs * 0.05, px + cs / 2, py + cs / 2, cs * 0.75);
+    g.addColorStop(0, `rgba(196,160,255,${level + 0.12})`);
+    g.addColorStop(1, `rgba(140,96,230,${level})`);
+    ctx.fillStyle = g;
     ctx.fillRect(px, py, cs, cs);
+    const n = u < 2 ? 0 : u < 5 ? 1 : 2;
+    for (let k = 0; k < n; k++) {
+      const tw = 0.5 + 0.5 * Math.sin(o.time * 3 + hash(x, y, 80 + k) * 6.28);
+      ctx.fillStyle = `rgba(255,248,255,${0.35 + tw * 0.55})`;
+      const sx = px + cs * (0.2 + 0.6 * hash(x, y, 90 + k));
+      const sy = py + cs * (0.2 + 0.6 * hash(x, y, 100 + k));
+      const r = cs * 0.06 * (0.6 + tw * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - r * 2);
+      ctx.lineTo(sx + r * 0.5, sy);
+      ctx.lineTo(sx, sy + r * 2);
+      ctx.lineTo(sx - r * 0.5, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(sx - r * 1.6, sy - 0.5, r * 3.2, 1);
+    }
     return;
   }
   if (ITEMS[c.id].phase === 'gas') {
+    // 気体：白い湯気の玉（羊皮紙の上でも見えるよう、薄い青灰の縁）
     const a = c.amt / FLUID_FULL;
-    ctx.fillStyle = `rgba(230,237,245,${0.18 + a * 0.55})`;
     const t = o.time * 1.5 + i;
+    ctx.fillStyle = `rgba(255,255,255,${0.35 + a * 0.5})`;
+    ctx.strokeStyle = `rgba(90,110,140,${0.2 + a * 0.35})`;
+    ctx.lineWidth = 1;
     for (const [dx, dy, r] of [
       [0.32, 0.6, 0.26],
       [0.66, 0.5, 0.28],
@@ -524,20 +665,34 @@ function drawFluid(ctx, c, px, py, cs, o, w, i) {
       ctx.beginPath();
       ctx.arc(px + cs * (dx + 0.03 * Math.sin(t)), py + cs * dy, cs * r * (0.6 + a * 0.4), 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
     return;
   }
-  // 液体：上も同じ液体なら満たして描く（つながって見える）
+  // 液体：上も同じ液体なら満たして描く（つながって見える）。下ほど濃い色と、光の筋・揺れる水面
   const above = i - w.W >= 0 ? w.c[i - w.W] : null;
   const full = above && above.id === c.id;
   const h = full ? cs : Math.max(2, (c.amt / FLUID_FULL) * cs);
-  ctx.fillStyle = col.body;
-  ctx.fillRect(px, py + cs - h, cs, h);
+  const top = py + cs - h;
+  const g = ctx.createLinearGradient(0, top, 0, py + cs);
+  g.addColorStop(0, col.body);
+  g.addColorStop(1, shade(col.body, 0.8));
+  ctx.fillStyle = g;
+  ctx.fillRect(px, top, cs, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(px + cs * (0.15 + 0.5 * hash(x, y, 70)), top + h * 0.3, cs * 0.12, h * 0.5);
   if (!full) {
     ctx.fillStyle = col.top;
-    ctx.fillRect(px, py + cs - h, cs, Math.max(1, cs * 0.08));
+    const wv = Math.sin(o.time * 2 + x * 0.9) * cs * 0.03;
+    ctx.fillRect(px, top + wv, cs, Math.max(1.5, cs * 0.09));
   }
   // 量の数字は出さない（D3：水面の高さだけ。量は「見え方：量」で見る）
+}
+// 色を暗くする（k：0〜1）
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.round(v * k);
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 
 function amountText(ctx, n, px, py, cs) {

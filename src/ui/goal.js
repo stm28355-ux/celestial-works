@@ -298,14 +298,14 @@ export function drawGhost(ctx, view, time) {
     }
     const hand = gs.check.groups.find((gr) => gr.tok === cell.tok)?.hand;
     if (cell.tok === '#') {
-      ctx.fillStyle = 'rgba(203,184,238,0.22)';
+      ctx.fillStyle = 'rgba(120,80,40,0.22)';
       ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
     } else if (hand) {
       ctx.globalAlpha = 0.5;
       drawPiece(ctx, hand, px, py, cs);
       ctx.globalAlpha = 1;
     }
-    ctx.strokeStyle = cell.state === 'wrong' ? '#ff6b6b' : 'rgba(230,215,255,0.85)';
+    ctx.strokeStyle = cell.state === 'wrong' ? '#d0342c' : 'rgba(110,60,200,0.85)';
     ctx.lineWidth = cell.state === 'wrong' ? 2 : 1;
     ctx.setLineDash([3, 3]);
     ctx.lineDashOffset = -((time * 8) % 6);

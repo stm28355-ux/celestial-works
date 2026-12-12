@@ -301,6 +301,22 @@ function drawEnding(c, W, H, k, t) {
   c.fill();
   c.fillStyle = '#fff6d0';
   star(c, sx, y, 6 + e * 8);
+  // 図譜に貼った絵：紙の縁・インクの枠・四隅の留め紙
+  c.lineWidth = 12;
+  c.strokeStyle = '#ecdfc1';
+  c.strokeRect(6, 6, W - 12, H - 12);
+  c.lineWidth = 1.5;
+  c.strokeStyle = '#4a3420';
+  c.strokeRect(12.5, 12.5, W - 25, H - 25);
+  c.fillStyle = '#c8b48c';
+  for (const [x, y, dx, dy] of [[0, 0, 1, 1], [W, 0, -1, 1], [0, H, 1, -1], [W, H, -1, -1]]) {
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + dx * 34, y);
+    c.lineTo(x, y + dy * 34);
+    c.closePath();
+    c.fill();
+  }
 }
 export function endingWindow(ui) {
   const { g } = ui;

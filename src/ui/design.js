@@ -6,7 +6,7 @@ import { agentCount, bpNeeds, deleteBlueprint, makeBlueprint, matCount } from '.
 import { parseCell } from '../core/world.js';
 import { needChip } from './book.js';
 import { el, p, slotCanvas } from './dom.js';
-import { drawBlueprint, drawMachine, drawTool } from './draw.js';
+import { drawBlueprint, drawMachine, drawTool, paperArt } from './draw.js';
 import { fmtRate, fmtSilver } from './format.js';
 import { drawItem } from './items.js';
 
@@ -169,10 +169,11 @@ export function designWindow(ui, rect, preset = []) {
 
   function draw() {
     ctx.clearRect(0, 0, (fw + 2) * cs, (fh + 2) * cs);
-    ctx.fillStyle = '#15111d';
+    // まわりは少し濃い紙、枠の中は羊皮紙のマス（盤と同じ描き方）
+    ctx.fillStyle = '#d6c49c';
     ctx.fillRect(0, 0, (fw + 2) * cs, (fh + 2) * cs);
-    ctx.fillStyle = '#2b2337';
-    ctx.fillRect(cs, cs, fw * cs, fh * cs);
+    for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) paperArt(ctx, (x + 1) * cs, (y + 1) * cs, cs, x, y);
+    const isW = (x, y) => rows[y]?.[x] === '#';
     rows.forEach((r, y) =>
       r.forEach((tok, x) => {
         const px = (x + 1) * cs;
@@ -181,7 +182,7 @@ export function designWindow(ui, rect, preset = []) {
         if (tok.startsWith('図')) return drawBlueprint(ctx, g.bps[tok.slice(1)], px, py, cs);
         const { f } = parseCell(tok);
         if (!f) return;
-        if (f.t === 'wall') drawTool(ctx, 'wall', px, py, cs, { bx: x, by: y });
+        if (f.t === 'wall') drawTool(ctx, 'wall', px, py, cs, { bx: x, by: y, nb: { u: isW(x, y - 1), d: isW(x, y + 1), l: isW(x - 1, y), r: isW(x + 1, y) } });
         else if (f.t === 'alc') drawMachine(ctx, { ...f, st: 'idle' }, px, py, cs, 0);
         else drawTool(ctx, f, px, py, cs);
       }),
@@ -193,7 +194,7 @@ export function designWindow(ui, rect, preset = []) {
         const [cx, cy] = cellOf(side, at);
         const px = cx * cs;
         const py = cy * cs;
-        ctx.strokeStyle = 'rgba(203,184,238,0.35)';
+        ctx.strokeStyle = 'rgba(74,52,32,0.45)';
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
         ctx.strokeRect(px + 2.5, py + 2.5, cs - 5, cs - 5);
@@ -207,12 +208,12 @@ export function designWindow(ui, rect, preset = []) {
     }
     if (st.sel) {
       const [cx, cy] = cellOf(st.sel.side, st.sel.at);
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(cx * cs + 1, cy * cs + 1, cs - 2, cs - 2);
+      ctx.strokeStyle = '#7a3fd0';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(cx * cs + 1.5, cy * cs + 1.5, cs - 3, cs - 3);
     }
     // 枠
-    ctx.strokeStyle = '#d8e9ff';
+    ctx.strokeStyle = '#2f5d9a';
     ctx.lineWidth = 2;
     ctx.strokeRect(cs - 1, cs - 1, fw * cs + 2, fh * cs + 2);
   }
