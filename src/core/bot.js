@@ -2,7 +2,7 @@
 // テスト（test/campaign.test.js）と測る道具（tools/campaign.mjs）が使う。
 
 import { buySection, createGame, currentResearch, gameStep, makeBlueprint, matCount, placeAt, placeCheck, removeAt, isOpen } from './game.js';
-import { ITEMS, FLUID_FULL } from './data.js';
+import { ITEMS, FLUID_FULL, AE } from './data.js';
 import { cellToken, parseCell } from './world.js';
 import { GUIDES } from './guides.js';
 
@@ -184,15 +184,30 @@ export function runResearch(g, guide, maxTicks = 8 * 60 * 30) {
   return { ticks: g.rec.ticks - t0, prep, done: currentResearch(g) !== r0, coins0, coins1: g.world.coins, errors, dropped };
 }
 
-// 人の順で1つの研究を進める：見本の形を全部置いてから、落とす所に最初の素を落とし、
-// 研究机に何も入らないまま 40 秒たったら（止まったら）もう一度落とす。図面は形を置く前に作る。
+// 燃料の畑が回った：見本の所のエーテルが合わせて 100 を超えた（燃料の畑だけで 15〜25 秒）
+export const RUN_AETHER = 100;
+export function guideAether(g, guide) {
+  const w = g.world;
+  const [ox, oy] = guide.at;
+  let s = 0;
+  parseRows(guide.layout).forEach((row, dy) =>
+    row.forEach((t, dx) => {
+      const c = w.c[(oy + dy) * w.W + ox + dx];
+      if (c && c.id === 'aether') s += c.amt / AE;
+    }),
+  );
+  return s;
+}
+
+// 人の順で1つの研究を進める（見本の「今やること」の順）：燃料の畑のあるお手本は、まず燃料の畑だけ置いて落とし、
+// エーテルが回ったら（RUN_AETHER）残りを全部置く。研究机に何も入らないまま 40 秒たったら（止まったら）1回分だけ落とす。
 // 返す物：{ ticks, done, errors, drops }
 export function runAsHuman(g, guide, maxTicks = 8 * 600) {
   const r0 = currentResearch(g);
   if (!guide.keep) clearAll(g);
   for (const b of guide.blueprints ?? []) if (!g.bps[b.id]) makeBlueprint(g, b.layout, b.ports, b.name, b.id);
-  const errors = build(g, guide);
   const first = guide.stages ? guide.stages[0] : guide;
+  const errors = build(g, guide, guide.gen ? first.layout : undefined);
   const once = (first.drops ?? []).map((d) => ({ ...d, times: d.times, every: d.every }));
   const t0 = g.rec.ticks;
   let drops = 0;
@@ -202,6 +217,14 @@ export function runAsHuman(g, guide, maxTicks = 8 * 600) {
     drops += runTicks(g, guide.at, plan, Math.max(1, ...plan.map((e) => e.t + 1)) + 8, r0).dropped;
   };
   dropAll(Math.max(1, ...once.map((d) => d.times)));
+  if (guide.gen) {
+    // 回るまで待つ（1分たっても回らなければ、もう1回分落とす）
+    for (let k = 0; k < 4 && guideAether(g, guide) < RUN_AETHER; k++) {
+      runTicks(g, guide.at, [], 8 * 60, r0, () => guideAether(g, guide) >= RUN_AETHER);
+      if (guideAether(g, guide) < RUN_AETHER) dropAll(1);
+    }
+    errors.push(...build(g, guide));
+  }
   // 段のあるお手本の、形ができてから落とす物（feed）
   const feed = guide.stages ? schedule(guide) : [];
   if (feed.length) runTicks(g, guide.at, feed, Math.max(...feed.map((e) => e.t)) + 8, r0);

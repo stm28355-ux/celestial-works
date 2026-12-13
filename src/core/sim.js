@@ -309,7 +309,7 @@ function power(w, i, f, keep = null) {
   return false;
 }
 
-// 炉にたまったエーテルを隣へ出す。薄いマスから先に満たす（炉の横の小部屋は満ちるまで先に入る）
+// 炉にたまったエーテルを隣へ出す。薄いマスから先に満たす
 function emitAether(w, i, f) {
   if (!f.buf) return 0;
   const before = f.buf;
@@ -689,15 +689,14 @@ function beatPhase(w, held) {
         }
       } else if (!targets.length) f.st = (burnable || f.clog) && f.buf ? 'jam' : 'idle'; // 出口が無くて燃やせない／たまったまま
     } else if (f.m === 'scale') {
-      // 濃いエーテルを液にするときの動力は、ほかのエーテルから先に取り、無ければ液にするマスから取る
-      // （そのとき、取った後も濃いままのマスだけ液にする。取るだけで液にならない空回りをしない）
-      let targets = ns.filter((n) => canFirm(w, n));
-      const cost = AETHER_COST.default * AE;
-      const other = aetherReach(w, i).filter((n) => !targets.includes(n)).reduce((s, n) => s + w.c[n].amt, 0);
-      if (other < cost) targets = targets.filter((n) => w.c[n].id !== 'aether' || w.c[n].amt >= AETHER_DENSE + cost);
+      // 濃いエーテルを液にするときの動力は、ほかのエーテルから先に取り、無ければ液にするマスから取って、残りを液にする
+      // （小部屋が 6 と少しで止まっても液にできる。炉が薄い通り道へ出し続けると、部屋は 7 まで満ちないことがある）
+      const targets = ns.filter((n) => canFirm(w, n));
+      const dense = new Set(targets.filter((n) => w.c[n].id === 'aether'));
       if (targets.length && power(w, i, f, new Set(targets))) {
         for (const n of targets) {
-          if (!w.c[n] || !canFirm(w, n)) continue; // 使ったエーテルのマスが消えたとき
+          if (!w.c[n]) continue; // 使ったエーテルのマスが消えたとき
+          if (!(dense.has(n) && isAether(w.c[n])) && !canFirm(w, n)) continue;
           applyFirm(w, n);
           changed.add(n);
         }

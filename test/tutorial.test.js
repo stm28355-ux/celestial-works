@@ -56,22 +56,32 @@ test('図面にする：人の順（畑と見本を組んで落とし、図面�
   assert.equal(currentResearch(g).id, 'bp');
   const gd = GUIDES.bp;
   const first = { at: gd.at, layout: gd.layout.replace(/図板/g, '.'), drops: gd.stages[0].drops, ticks: 200 };
-  // 図面マスの前の形ができたら、見本は落とす所を出す
+  // 燃料の畑だけの段：残りの見本は、畑が回るまで出さない
+  clearAll(g);
+  build(g, gd, gd.stages[0].layout);
+  const c0 = ghostCheck(g, 'bp');
+  assert.equal(c0.staged, true);
+  assert.equal(c0.running, false);
+  assert.equal(c0.built, true);
+  assert.ok(c0.cells.every((x) => !x.later));
+  // 回ったら全部の見本が出て、見本の工房 → 図面マス → ほかの物の順に並ぶ
+  const c1 = ghostCheck(g, 'bp', { running: true });
+  assert.equal(c1.built, false);
+  const kinds = c1.groups.map((gr) => (gr.tok === '#' ? 0 : gr.sample ? 1 : gr.tok.startsWith('図') ? 2 : 3));
+  assert.deepEqual(kinds, [...kinds].sort((x, y) => x - y));
   clearAll(g);
   build(g, first);
-  const c = ghostCheck(g, 'bp');
-  assert.equal(c.base, true);
-  assert.equal(c.built, false);
   const r = runResearch(g, { ...gd, stages: [first], keep: true }, 8 * 300);
   assert.equal(r.done, true);
   assert.deepEqual(r.errors, []);
   assert.equal(ghostCheck(g, 'bp').built, true);
 });
 
-test('人の順：段のあるお手本（2〜5章）は、形を全部置いて落とし、止まったらもう一度落とせば済む', () => {
-  for (const ch of [2, 3, 4, 5]) {
+test('人の順：段のあるお手本（2〜6章）は、形を全部置いて落とし、止まったらもう一度落とせば済む', () => {
+  for (const ch of [2, 3, 4, 5, 6]) {
     const g = createGame({ testCh: ch });
-    while (currentResearch(g)?.ch === ch) {
+    // 空へは品物と銀をためてから区画を買うので、通しのテストで見る
+    while (currentResearch(g)?.ch === ch && currentResearch(g).id !== 'sky') {
       const id = currentResearch(g).id;
       const gd = GUIDES[id];
       for (const pre of gd.before ?? []) pre(g);

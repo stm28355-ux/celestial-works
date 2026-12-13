@@ -31,7 +31,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #top { grid-area: top; display: flex; align-items: center; gap: 18px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0; }
 .brand { font-weight: 700; letter-spacing: .02em; color: var(--ink-violet); white-space: nowrap; }
 .brand small { font-weight: 400; color: var(--muted); margin-left: 4px; }
-.silver { display: flex; align-items: center; gap: 6px; font-size: 16px; }
+/* 上の帯は数が増えても、止める・速さのボタンが動かないよう幅を決めておく */
+.silver { display: flex; align-items: center; gap: 6px; font-size: 16px; width: 250px; flex: none; white-space: nowrap; }
 .silver .rate { font-size: 13px; color: var(--gold); }
 .time { display: flex; align-items: center; gap: 6px; }
 .menu { margin-left: auto; display: flex; gap: 6px; }
@@ -119,8 +120,8 @@ input[type=range] { width: 200px; height: 32px; accent-color: var(--accent); cur
 
 /* ---- 本編 ---- */
 body.trial .game-only { display: none; }
-.agent { display: flex; align-items: center; gap: 4px; font-size: 15px; color: var(--ink-violet); }
-.research { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 420px; overflow: hidden; background: var(--panel2); border: 1px solid var(--line); border-radius: 18px; padding: 3px 10px; white-space: nowrap; }
+.agent { display: flex; align-items: center; gap: 4px; font-size: 15px; color: var(--ink-violet); width: 64px; flex: none; }
+.research { display: flex; align-items: center; gap: 6px; flex: 0 1 340px; min-width: 0; overflow: hidden; background: var(--panel2); border: 1px solid var(--line); border-radius: 18px; padding: 3px 10px; white-space: nowrap; }
 .research:hover { border-color: var(--accent); }
 .research .r-ch { color: var(--muted); font-size: 12px; }
 .research .r-name { overflow: hidden; text-overflow: ellipsis; }
@@ -235,3 +236,14 @@ p.ng { color: var(--ng); }
 .bp-line { flex-wrap: wrap; }
 .slot.desk-slot { border-color: #2f5d9a; }
 .slot.desk-slot.on { border-color: #1f4f8f; background: #dbe7f6; box-shadow: 0 0 0 1px #1f4f8f inset; }
+
+/* 狭い画面（ノートの 1280〜1760px）：上の帯のメニューは絵だけにして、研究の札は縮めてよい */
+@media (max-width: 1760px) {
+  .menu .btn { font-size: 0; gap: 0; padding: 6px 9px; }
+  .menu .btn .mi { width: 18px; height: 18px; }
+}
+@media (max-width: 1400px) {
+  .brand small { display: none; }
+  #top { gap: 12px; }
+}
+.step-note { color: var(--ink-violet); font-size: 12.5px; font-weight: 600; margin: 4px 0; }

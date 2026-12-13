@@ -199,7 +199,7 @@ test('鱗は満ちた水だけ氷にし、小部屋（4方が据え付けの物�
   `);
   step(thin);
   assert.equal(fx(thin, 2, 1).st, 'idle');
-  // ほかに動力が無ければ、液にするマスから取る（取った後も 6 以上のときだけ）
+  // ほかに動力が無ければ、液にするマスから取り、残りを液にする（6 と少しの部屋でも液になる）
   const b = fromLayout(`
     # # # #
     # エ *鱗 #
@@ -213,7 +213,8 @@ test('鱗は満ちた水だけ氷にし、小部屋（4方が据え付けの物�
     # # # #
   `);
   step(c);
-  assert.equal(fx(c, 2, 1).st, 'idle');
+  assert.equal(fx(c, 2, 1).st, 'work');
+  assert.equal(totals(c).aliquid, 5);
 });
 
 test('星砂はガラスを砂に砕く', () => {

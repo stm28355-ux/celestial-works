@@ -6,7 +6,7 @@ import { CHAPTER_AIM, HINTS } from '../core/tutorial.js';
 import { el, p, slotCanvas } from './dom.js';
 import { drawMachine, drawReagent, drawTool } from './draw.js';
 import { star } from './icons.js';
-import { fmtSilver } from './format.js';
+import { fmtCount, fmtSilver, fmtSilverRate, shortOf } from './format.js';
 import { ALCH_TEXT, TOOL_TEXT } from './glossary.js';
 import { drawItem } from './items.js';
 
@@ -36,9 +36,8 @@ function unlockChips(u = {}) {
     s.append(document.createTextNode(TOOLS[k].name));
     out.push(s);
   }
-  for (const f of u.flags ?? []) {
-    if (f === 'enchant') out.push(el('span', 'need-chip', '付与'));
-  }
+  const FLAG = { enchant: '付与', blueprint: '図面の机', rune: '刻印', upper: '上の段の区画' };
+  for (const f of u.flags ?? []) if (FLAG[f]) out.push(el('span', 'need-chip', FLAG[f]));
   return out;
 }
 
@@ -46,6 +45,7 @@ function rewardText(r) {
   const out = [];
   if (r.reward.coins) out.push(fmtSilver(r.reward.coins));
   if (r.reward.agent) out.push(`付与剤 ${r.reward.agent}`);
+  for (const [id, n] of Object.entries(r.reward.mats ?? {})) out.push(`${ITEMS[id].name} ${n}`);
   return out.join('・');
 }
 
@@ -96,7 +96,7 @@ export function researchBook(ui, chOpt) {
       const extra = el('div', 'res-line small');
       const chips = unlockChips(r.unlock);
       if (chips.length) extra.append(el('span', 'muted', '開く：'), ...chips);
-      extra.append(el('span', 'muted', `褒美：${rewardText(r)}`));
+      if (rewardText(r)) extra.append(el('span', 'muted', `褒美：${rewardText(r)}`));
       body.append(extra);
       row.append(mark, body);
       out.push(row);
@@ -147,7 +147,7 @@ export function shopWindow(ui, tab = 'alch') {
       ALCH[m].name,
       [
         `素で落とす：落とすたびに 1つ ${fmtSilver(ALCH[m].price)}。${ALCH_TEXT[m].raw}`,
-        `付与して置く：${have ? `手持ち ${have}` : `1つ ${fmtSilver(ALCH[m].price)}`}＋付与剤 1。${ALCH_TEXT[m].on}`,
+        ALCH[m].noAether ? '付与できない。素で落とすか、仕入れ口から入れる' : `付与して置く：${have ? `手持ち ${have}` : `1つ ${fmtSilver(ALCH[m].price)}`}＋付与剤 1。${ALCH_TEXT[m].on}`,
         locked ? src : '',
       ],
       locked,
@@ -163,7 +163,7 @@ export function shopWindow(ui, tab = 'alch') {
     row(
       (c, s) => drawTool(c, { k, dir: 1, m: 'undine' }, 0, 0, s),
       TOOLS[k].name,
-      [`${have === Infinity ? 'ただで何個でも置ける' : have ? `手持ち ${have}` : price ? `1つ ${fmtSilver(price)}` : 'ただ'}。${TOOL_TEXT[k] ?? ''}`, locked ? src : ''],
+      [`${have === Infinity ? 'ただで何個でも置ける' : have ? `手持ち ${have}` : price ? `1つ ${fmtSilver(price)}` : k === 'skylight' ? '星のレンズ 4つと金箔 4つで作る' : 'ただ'}。${TOOL_TEXT[k] ?? ''}`, locked ? src : ''],
       locked,
     );
   }
@@ -188,11 +188,11 @@ export function recordsWindow(ui) {
     out.push(d);
   };
   line('遊んだ時間', fmtTime(g.rec.ticks));
-  line('済んだ研究', `${g.rec.research}`);
+  line('済んだ研究', fmtCount(g.rec.research));
   line('売った銀の合計', fmtSilver(w.stats.earned));
-  line('1分の売上の最高', `${fmtSilver(g.rec.bestRate)}/分`);
-  if (w.stats.launched) line('空へ上げた星の種', `${w.stats.launched}`);
-  if (g.rec.bestLaunchHour) line('1時間に上げた星の種の最高', `${g.rec.bestLaunchHour}`);
+  line('1分の売上の最高', fmtSilverRate(g.rec.bestRate));
+  if (w.stats.launched) line('空へ上げた星の種', fmtCount(w.stats.launched));
+  if (g.rec.bestLaunchHour) line('1時間に上げた星の種の最高', fmtCount(g.rec.bestLaunchHour));
   if (g.rec.clearAt !== undefined) line('最後の研究が済んだ時', fmtTime(g.rec.clearAt));
   for (const c of CHAPTERS) {
     const t = g.rec.laps[c.n];
@@ -204,7 +204,7 @@ export function recordsWindow(ui) {
     const box = el('div', 'res-line wrap');
     for (const [id, n] of made.sort((a, b) => b[1] - a[1])) {
       const liquid = ITEMS[id].phase !== 'solid' && ITEMS[id].phase !== 'powder';
-      box.append(needChip(id, `${liquid ? Math.floor(n / 8) : n}`));
+      box.append(needChip(id, fmtCount(liquid ? n / 8 : n)));
     }
     out.push(box);
   }
@@ -378,7 +378,7 @@ export function sectionWindow(ui, sx, sy) {
       ui.closeModal();
     });
     out.push(b);
-  } else if (st === 'poor') out.push(p('ng', `銀が足りない。あと ${fmtSilver(cost.coins - g.world.coins)}`));
+  } else if (st === 'poor') out.push(p('ng', `足りない：${shortOf(g, cost, true).join('・')}`));
   else if (st === 'later') out.push(p('muted', '上の段の区画は 4章から開ける'));
   else if (st === 'far') out.push(p('muted', '開いた区画の隣だけ開ける'));
   ui.openModal('区画を開く', out);

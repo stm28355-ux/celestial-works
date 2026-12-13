@@ -32,7 +32,7 @@ function genOnly(layout, gens = [0], gy = 0) {
 }
 // 燃料の畑を先に回してから、全部を置く（最初の茎は手で落とす。feed はその後に手で落とす物）
 function genFirst(guide) {
-  return { ...guide, stages: [{ layout: genOnly(guide.layout, guide.gens, guide.gy), drops: guide.drops, ticks: 200 }], drops: guide.feed ?? [] };
+  return { ...guide, gen: true, stages: [{ layout: genOnly(guide.layout, guide.gens, guide.gy), drops: guide.drops, ticks: 200 }], drops: guide.feed ?? [] };
 }
 // 2つのお手本を横に並べる
 function besides(a, b) {
@@ -422,6 +422,14 @@ function skyLayout() {
   return '\n' + [...up, ...low].map((r) => r.join(' ')).join('\n') + '\n';
 }
 
+// 空へ：種を合わせるゼリー（x 23, y 46）を置かずに 90 秒回し、羽の列にエーテルを満たしてから全部を置く
+function slimeLast(gd) {
+  const rows = rowsOf(gd.layout).map((r) => r.split(/\s+/));
+  rows[46][23] = '.';
+  gd.stages.push({ layout: rows.map((r) => r.join(' ')).join('\n'), drops: [], ticks: 8 * 90 });
+  return gd;
+}
+
 export const GUIDES = {
   // ---- 1章 素の錬金（手で落とす） ----
   water: { at: [2, 43], layout: SHAFT, drops: [{ x: 1, y: 0, seq: [['undine', 0]], every: 8, times: 2 }] },
@@ -808,8 +816,9 @@ export const GUIDES = {
     blueprints: SEED_BPS,
     before: [(g) => buySection(g, 2, 4), (g) => buySection(g, 2, 5)],
   }),
-  // 空へ：前の章の工房で布・ガラス板・錦・レンズを倉庫にためて、上の区画を4つ買う。種の工房の形を変え、羽と角笛のジグザグで天窓へ
-  sky: genFirst({
+  // 空へ：前の章の工房で布・ガラス板・錦・レンズを倉庫にためて、上の区画を4つ買う。種の工房の形を変え、羽と角笛のジグザグで天窓へ。
+  // 種を合わせるゼリーは最後に置く（羽の列の上までエーテルが満ちる前に種が来ると、上の羽が止まる）
+  sky: slimeLast(genFirst({
     at: [0, 0],
     layout: skyLayout(),
     gens: [
@@ -831,5 +840,5 @@ export const GUIDES = {
       [1, 1],
       [1, 0],
     ],
-  }),
+  })),
 };

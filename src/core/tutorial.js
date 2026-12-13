@@ -4,7 +4,7 @@
 // 付与のつるまで（1章と、2章の初めの2つ）は見本を最初から出す。その後は「答えの例を見る」で出す。
 
 import { ALCH } from './data.js';
-import { handOf, parseRows } from './bot.js';
+import { RUN_AETHER, guideAether, handOf, parseRows } from './bot.js';
 import { GUIDES } from './guides.js';
 import { cellToken, idx } from './world.js';
 
@@ -172,6 +172,7 @@ export const HINTS = {
       '天窓は、いちばん上の段にだけ置ける。星のレンズ4つと金箔4つで作る',
       '上の区画は、銀と布・ガラス板・錦で買う。研究机を倉庫に替えると品物をためられ、売り口に替えると銀にできる',
       'エーテルを刻印した羽が星の種だけを上げる。羽は8マスまで。角笛で隣の列の羽へ渡し、ジグザグに上げる',
+      '種を合わせるゼリーは最後に置く。羽の列の上までエーテルが満ちる前に種が来ると、上の羽がエーテル切れで止まる',
     ],
   },
 };
@@ -190,7 +191,20 @@ export function ghostOf(id) {
   if (!gd) return null;
   const [ax, ay] = gd.at;
   const cells = [];
-  parseRows(gd.layout).forEach((row, dy) => row.forEach((tok, dx) => cells.push({ x: ax + dx, y: ay + dy, tok })));
+  // 燃料の畑のあるお手本：最初の段（燃料の畑だけ）に無いマスは later（畑が回ってから置く）
+  const st0 = gd.gen ? parseRows(gd.stages[0].layout) : null;
+  // 見本の工房（図面にする枠の中）は sample（図面マスより先に置く）
+  const frames = (gd.blueprints ?? []).filter((b) => b.frame).map((b) => {
+    const rows = parseRows(b.layout);
+    return [b.frame[0], b.frame[1], b.frame[0] + rows[0].length - 1, b.frame[1] + rows.length - 1];
+  });
+  parseRows(gd.layout).forEach((row, dy) =>
+    row.forEach((tok, dx) => {
+      const sample = frames.some(([x0, y0, x1, y1]) => dx >= x0 && dx <= x1 && dy >= y0 && dy <= y1);
+      // 見本の工房も、燃料の畑が回ってから置く
+      cells.push({ x: ax + dx, y: ay + dy, tok, later: !!st0 && (st0[dy]?.[dx] !== tok || (sample && tok !== '#')), sample });
+    }),
+  );
   // 最初に手で落とす物（段に分けたお手本は、最初の段の落とす物）
   const src = gd.stages ? gd.stages[0].drops : gd.drops;
   const drops = [];
@@ -204,16 +218,20 @@ export function ghostOf(id) {
 // 見本と今の盤を比べる。
 // cells の state：ok 合っている / todo まだ置いていない / wrong 違う物がある / clear 空けるマスに物がある
 // groups：置く物ごとの残り（置く順）
-export function ghostCheck(g, id) {
+// opt.running：燃料の畑がもう回った（画面が覚えておく）
+export function ghostCheck(g, id, opt = {}) {
   const gh = ghostOf(id);
   if (!gh) return null;
   const w = g.world;
+  const staged = gh.cells.some((c) => c.later);
+  const running = !staged || !!opt.running || guideAether(g, GUIDES[id]) >= RUN_AETHER;
   const cells = [];
   const groups = new Map();
   const setouts = [];
   let clear = 0;
   for (const c of gh.cells) {
     if (c.x < 0 || c.y < 0 || c.x >= w.W || c.y >= w.H) continue;
+    if (c.later && !running) continue; // 燃料の畑が回るまで、残りの見本は出さない
     const f = w.f[idx(w, c.x, c.y)];
     const cur = f && !f.rock ? cellToken(f, null) : null;
     if (c.tok === '.') {
@@ -228,19 +246,22 @@ export function ghostCheck(g, id) {
     if (outOnly) setouts.push({ x: c.x, y: c.y, out: c.tok.slice(2) });
     const st = cur === c.tok || outOnly ? 'ok' : cur ? 'wrong' : 'todo';
     cells.push({ ...c, state: st });
-    if (!groups.has(c.tok)) groups.set(c.tok, { tok: c.tok, hand: handOf(c.tok), total: 0, left: 0 });
-    const gr = groups.get(c.tok);
+    const key = c.tok + (c.sample && c.tok !== '#' ? '@見本' : '');
+    if (!groups.has(key)) groups.set(key, { tok: c.tok, sample: c.sample && c.tok !== '#', hand: handOf(c.tok), total: 0, left: 0 });
+    const gr = groups.get(key);
     gr.total += 1;
     if (st !== 'ok') gr.left += 1;
     if (st === 'wrong') clear += 1;
   }
-  const list = [...groups.values()].sort((a, b) => rank(a.tok) - rank(b.tok));
+  // 置く順：壁 → 見本の工房 → 図面マス → ほかの物（図面マスの所に、先に動いた物が流れ込まないように）
+  const step = (gr) => (gr.tok === '#' ? 0 : gr.sample ? 1 + rank(gr.tok) / 10 : gr.tok.startsWith('図') ? 2 : 3 + rank(gr.tok) / 10);
+  const list = [...groups.values()].sort((a, b) => step(a) - step(b));
   const built = list.every((gr) => gr.left === 0) && clear === 0 && setouts.length === 0;
   // 図面マスより前の形（燃料の畑を落として動かしてから、図面を作って図面マスを置く）
   const base = clear === 0 && setouts.length === 0 && list.every((gr) => gr.left === 0 || gr.tok.startsWith('図'));
   // 付与して置く物の数（見本の分だけ。もう置いた物は数えない）
   const agentsNeeded = list.filter((gr) => gr.hand?.mode === 'aether').reduce((s, gr) => s + gr.left, 0);
-  return { ...gh, cells, groups: list, clear, built, base, agentsNeeded, setouts };
+  return { ...gh, cells, groups: list, clear, built, base, agentsNeeded, setouts, staged, running };
 }
 
 // 落とす順の名前（「水玉 → つる」）

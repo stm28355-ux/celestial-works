@@ -30,7 +30,7 @@ import { drawGhost, ghostHover, goalTick, initGoal, noteDrop } from './goal.js';
 import { drawBlueprint, drawBoard, drawDesignDesk, drawMachine, drawReagent, drawTool, paperArt, rockArt as drawRock, stateBadge, toolState } from './draw.js';
 import { cellLines, designWindow, dropBlueprint, handLines } from './design.js';
 import { BP_MAX, perMinute } from '../core/blueprint.js';
-import { fmtAether, fmtAmount, fmtDelta, fmtRate, fmtSilver, fmtSilverRate, fmtSpeed } from './format.js';
+import { fmtAether, fmtAmount, fmtDelta, fmtRate, fmtSilver, fmtSilverRate, fmtSpeed, shortOf, fmtCount } from './format.js';
 import { RECIPES } from '../core/data.js';
 import { ALCH_TEXT, ITEM_TEXT, PHASE_NAME, PHASE_NOTE, STATE_TEXT, TERMS, TOOL_TEXT } from './glossary.js';
 import { PALETTE, drawIcon, drawMark, line, roundRect, star } from './icons.js';
@@ -71,6 +71,7 @@ const WHY = {
   agent: '付与剤が無い',
   enchant: '付与は 2章から',
   locked: 'まだ開いていない',
+  noAether: '付与できない。素で落とすか、仕入れ口から入れる',
   paper: '紙が足りない',
   leaf: '金箔が足りない',
   lens: '星のレンズが足りない',
@@ -1125,7 +1126,10 @@ function handCard(h) {
       lines.push(`落とすたびに ${fmtSilver(ALCH[h.id].price)}`);
     } else {
       if (rune) lines.push(`刻印して置く：${ATTRS[state.rune].name}の物にだけ働く`);
-      lines.push(`付与して置く：${ALCH_TEXT[h.id].on}`);
+      if (!ALCH[h.id].noAether) lines.push(`付与して置く：${ALCH_TEXT[h.id].on}`);
+    }
+    if (state.alchMode !== 'raw' && ALCH[h.id].noAether) lines.push(`${ALCH[h.id].short}は付与できない。素で落とすか、仕入れ口から入れる`);
+    else if (state.alchMode !== 'raw') {
       const have = invCount(state.g, 'alch', h.id);
       lines.push(have ? `手持ち ${have}` : `手持ちが無いので、置くと ${fmtSilver(ALCH[h.id].price)}で買う`);
       if (rune) lines.push(`置くと付与剤1つと金箔1つを使う。いま付与剤 ${agentCount(state.g)}・金箔 ${matCount(state.g, 'leaf')}。外すと戻る`);
@@ -1449,7 +1453,7 @@ function termArt(g, kind, s) {
 }
 
 // 用語集は種類ごとのタブ（長い一覧を流さない）
-const GLOSSARY_TABS = ['言葉', '属性', '錬金素材', '道具', '素材'];
+const GLOSSARY_TABS = ['言葉', '仕組み', '属性', '錬金素材', '道具', '素材'];
 function glossaryWindow(tab = '言葉') {
   if (typeof tab !== 'string') tab = '言葉';
   const grid = el('div', 'gl-grid');
@@ -1471,8 +1475,8 @@ function glossaryWindow(tab = '言葉') {
     d.append(t);
     grid.append(d);
   };
-  sec('言葉');
   for (const tm of TERMS) {
+    sec(tm.tab ?? '言葉');
     const ic = tm.icon;
     const drawFn = (g, s) => {
       if (!ic) return;
@@ -1715,7 +1719,8 @@ function updateGameTop() {
   const sig = JSON.stringify([g.ch, r?.id, got, agentCount(g), subsidyReady(g), r ? 0 : g.world.stats.launched]);
   if (sig === topSig) return;
   topSig = sig;
-  $('#agent-n').textContent = String(agentCount(g));
+  $('#agent-n').textContent = fmtCount(agentCount(g));
+  $('#agent').hidden = TRIAL || !g.flags.enchant; // 付与は 2章から
   const box = $('#research');
   box.replaceChildren();
   if (!r) box.append(el('span', 'muted', '研究は全部済んだ'), needChip('seed', `空へ ${g.world.stats.launched ?? 0}`));
@@ -1774,8 +1779,9 @@ function sectionCard() {
   const st = sectionState(state.g, sx, sy);
   const cost = sectionCost(sx, sy);
   const lines = ['まだ開いていない区画。16×8 マス'];
-  if (st === 'buy') lines.push(`${fmtSilver(cost.coins)}で開ける。クリックで開く窓`);
-  else if (st === 'poor') lines.push(`${fmtSilver(cost.coins)}で開ける。銀が足りない`);
+  const items = Object.entries(cost.items).map(([id, n]) => `${ITEMS[id].name} ${n}`).join('・');
+  if (st === 'buy') lines.push(`${fmtSilver(cost.coins)}${items ? `と${items}` : ''}で開ける。クリックで開く窓`);
+  else if (st === 'poor') lines.push(`${fmtSilver(cost.coins)}${items ? `と${items}` : ''}で開ける。足りない：${shortOf(state.g, cost).join('・')}`);
   else if (st === 'later') lines.push('上の段は 4章から開ける');
   else lines.push('開いた区画の隣だけ開ける');
   return card((g, s) => {
@@ -1827,6 +1833,7 @@ function slotTag(kind, id) {
   if (have) return { cls: 'have', text: `×${have}` };
   if (id === 'skylight') return { cls: 'price', text: `レ${SKYLIGHT_COST.lens}箔${SKYLIGHT_COST.leaf}` };
   const price = TOOL_PRICE[id] ?? 0;
+  if (id === 'skylight') return { cls: 'price', text: 'レンズ4・金箔4' };
   return { cls: 'price', text: price ? fmtSilver(price) : 'ただ' };
 }
 
@@ -1931,7 +1938,7 @@ function setupMode() {
   $('#btn-subsidy').addEventListener('click', () => {
     if (takeSubsidy(state.g)) {
       sfx.sell();
-      toast(`ギルドの補助で ${START_COINS} 銀になった`);
+      toast(`ギルドの補助で ${fmtSilver(START_COINS)}になった`);
       saveNow();
     }
   });

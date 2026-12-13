@@ -30,8 +30,14 @@ function sync() {
     gs.on = !!HINTS[id]?.tut;
     gs.ptr = 0;
     gs.show = gs.on;
+    gs.ran = false;
   }
-  gs.check = id && gs.on ? ghostCheck(api.g, id) : null;
+  gs.check = id && gs.on ? ghostCheck(api.g, id, { running: gs.ran }) : null;
+  // 燃料の畑が一度回ったら、残りの見本を出したままにする
+  if (gs.check?.staged && gs.check.running && !gs.ran) {
+    gs.ran = true;
+    gs.show = true;
+  }
   // 見本を出したときは、見本の所が見えるように盤を動かす（もう見えていれば動かさない）
   if (gs.show && gs.check) {
     gs.show = false;
@@ -54,6 +60,7 @@ export function goalTick(now, force = false) {
     g.world.research.got,
     agentCount(g),
     c && c.groups.map((gr) => gr.left),
+    c && c.running,
     c && c.clear,
     c && c.setouts.length,
     Object.keys(g.bps ?? {}),
@@ -172,9 +179,31 @@ function stepsBox(c) {
     all.addEventListener('click', clearAll);
     box.append(stepRow((ctx, s) => crossArt(ctx, 0, 0, s), '見本と違う物を外す', c.clear, null, all));
   }
-  const bpGroups = c.groups.filter((gr) => gr.hand?.kind === 'bp');
+  const short = c.agentsNeeded - agentCount(g);
+  if (short > 0) box.append(p('step-warn', `付与剤が ${short} 足りない。ほかで付与して置いた物を外すと、付与剤が戻る`));
+  const first = c.staged && !c.running; // 燃料の畑だけの段
+  if (first) box.append(p('step-note', 'まず燃料の畑だけ置いて、↓ の所に落とす。エーテルが回ると、残りの見本が出る'));
+  // 置く順（壁 → 見本の工房 → 図面 → ほかの物）。図面マスは、見本の工房を図面にしてから
   for (const gr of c.groups) {
-    if (gr.hand?.kind === 'bp') continue;
+    if (gr.hand?.kind === 'bp') {
+      const made = !!g.bps?.[gr.hand.id];
+      const bp = guideBp(gr.hand.id);
+      if (bp) {
+        const go = el('button', 'btn small gold', '枠を選ぶ');
+        go.title = '見本の工房を囲んだ図面の机を開く';
+        go.disabled = made;
+        go.addEventListener('click', () => {
+          const [ax, ay] = GUIDES[gs.id].at;
+          const rows = parseFrame(bp.layout);
+          const x0 = ax + bp.frame[0];
+          const y0 = ay + bp.frame[1];
+          api.design({ x0, y0, x1: x0 + rows[0].length - 1, y1: y0 + rows.length - 1 }, bp.ports.map((q) => ({ ...q })));
+        });
+        box.append(stepRow((ctx, sz) => drawDesignDesk(ctx, 0, 0, sz), `図面の机で、見本の${bp.name}の工房を図面にする`, made ? 0 : 1, null, made ? null : go));
+      }
+      box.append(stepRow((ctx, sz) => drawPiece(ctx, gr.hand, 0, 0, sz), `${pieceName(gr.hand)}を置く`, gr.left, made ? () => api.select(gr.hand) : null, null));
+      continue;
+    }
     const pick = () => api.select(gr.hand);
     let extra = null;
     if (gr.tok === '#' && gr.left) {
@@ -182,7 +211,8 @@ function stepsBox(c) {
       extra.title = '壁はただで何個でも置ける';
       extra.addEventListener('click', placeWalls);
     }
-    box.append(stepRow((ctx, s) => drawPiece(ctx, gr.hand, 0, 0, s), `${pieceName(gr.hand)}を置く`, gr.left, pick, extra));
+    const name = `${gr.sample ? '見本の工房に、' : ''}${pieceName(gr.hand)}を置く`;
+    box.append(stepRow((ctx, s) => drawPiece(ctx, gr.hand, 0, 0, s), name, gr.left, pick, extra));
   }
   for (const so of c.setouts) {
     const fix = el('button', 'btn small', '合わせる');
@@ -195,10 +225,7 @@ function stepsBox(c) {
     });
     box.append(stepRow((ctx, s) => drawTool(ctx, { k: 'store', dir: 1 }, 0, 0, s), `倉庫の出す物を${ITEMS[ITEM_ID[so.out]].name}にする`, 1, null, fix));
   }
-  const short = c.agentsNeeded - agentCount(g);
-  if (short > 0) box.append(p('step-warn', `付与剤が ${short} 足りない。ほかで付与して置いた物を外すと、付与剤が戻る`));
-  // 図面マスのある見本は、図面マスより前の形ができたら落とす（燃料の畑を先に動かす）
-  const ready = bpGroups.length ? c.base : c.built;
+  // 落とす：燃料の畑の段では最初の分、そのあとは止まったときに1回分だけ（2回分を重ねると詰まる）
   if (c.drops.length) {
     const order = dropOrder(c.drops);
     const row = el('div', 'step drops');
@@ -209,37 +236,24 @@ function stepsBox(c) {
       b.append(cv);
       if (k < order.length - 1) b.append(el('span', 'arrow', '→'));
     });
-    const what = c.boot ? `↓ の所に、この順に ${c.boot} 回落とす` : '↓ の所に、この順に落とす';
-    b.append(el('span', 'step-text', ready ? what : `形ができたら、${what}`));
+    let what;
+    if (!c.boot) what = c.built ? '↓ の所に、この順に落とす' : '形ができたら、↓ の所に、この順に落とす';
+    else if (first) what = c.built ? `↓ の所に、この順に ${c.boot} 回落とす` : `燃料の畑ができたら、↓ の所に、この順に ${c.boot} 回落とす`;
+    else what = '止まったら、↓ の所に、この順に1回分だけ落とす';
+    b.append(el('span', 'step-text', what));
     b.title = '押すと、次に落とす素を持つ';
     b.addEventListener('click', () => api.select({ kind: 'alch', id: order[gs.ptr % order.length], mode: 'raw', dir: 1 }));
     row.append(b);
     box.append(row);
   }
-  for (const gr of bpGroups) {
-    const made = !!g.bps?.[gr.hand.id];
-    const bp = guideBp(gr.hand.id);
-    if (bp) {
-      const go = el('button', 'btn small gold', '枠を選ぶ');
-      go.title = '見本の工房を囲んだ図面の机を開く';
-      go.disabled = made;
-      go.addEventListener('click', () => {
-        const [ax, ay] = GUIDES[gs.id].at;
-        const rows = parseFrame(bp.layout);
-        const x0 = ax + bp.frame[0];
-        const y0 = ay + bp.frame[1];
-        api.design({ x0, y0, x1: x0 + rows[0].length - 1, y1: y0 + rows.length - 1 }, bp.ports.map((q) => ({ ...q })));
-      });
-      box.append(stepRow((ctx, sz) => drawDesignDesk(ctx, 0, 0, sz), `図面の机で、見本の${bp.name}の工房を図面にする`, made ? 0 : 1, null, made ? null : go));
-    }
-    box.append(stepRow((ctx, sz) => drawPiece(ctx, gr.hand, 0, 0, sz), `${pieceName(gr.hand)}を置く`, gr.left, made ? () => api.select(gr.hand) : null, null));
-  }
   if (c.built) {
-    const msg = c.boot
-      ? '形ができた。落として動き出したら、あとは待つ。止まったら、もう一度落とす'
-      : c.drops.length
-        ? '形ができた。あとは落として、研究机に入るのを見る'
-        : '形ができた。研究机に入るのを見る';
+    const msg = first
+      ? '燃料の畑ができた。落として、エーテルが回るのを待つ'
+      : c.boot
+        ? '形ができた。あとは待つ。止まったら、↓ の順に1回分だけ落とす'
+        : c.drops.length
+          ? '形ができた。あとは落として、研究机に入るのを見る'
+          : '形ができた。研究机に入るのを見る';
     box.append(p('step-ok', msg));
   }
   return box;

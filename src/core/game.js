@@ -320,7 +320,7 @@ export function placeCheck(g, x, y, hand) {
   let agent = 0;
   if (hand.kind === 'alch') {
     if (!g.flags.enchant) return { ok: false, why: 'enchant' };
-    if (ALCH[hand.id].noAether) return { ok: false, why: 'locked' };
+    if (ALCH[hand.id].noAether) return { ok: false, why: 'noAether' };
     if (hand.mode === 'rune') {
       if (!g.flags.rune) return { ok: false, why: 'rune' };
       if (!ATTRS[hand.rune]) return { ok: false, why: 'rune' };
