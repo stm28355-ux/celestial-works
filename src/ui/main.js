@@ -1229,7 +1229,7 @@ function handCard(h) {
     if (!TRIAL && h.id !== 'wall') {
       const have = invCount(state.g, 'tool', h.id);
       const price = TOOL_PRICE_OF(h.id);
-      if (h.id === 'skylight') lines.push(have ? `手持ち ${have}` : `置くと星のレンズ ${SKYLIGHT_COST.lens}つと金箔 ${SKYLIGHT_COST.leaf}つを使う。外すと戻る`);
+      if (h.id === 'skylight') lines.push(have ? `手持ち ${have}` : `置くと星のレンズ ${SKYLIGHT_COST.lens}つと金箔 ${SKYLIGHT_COST.leaf}つを使う。いま星のレンズ ${matCount(state.g, 'lens')}・金箔 ${matCount(state.g, 'leaf')}。外すと戻る`);
       else lines.push(have ? `手持ち ${have}` : price ? `手持ちが無いので、置くと ${fmtSilver(price)}で買う` : 'ただ');
     }
   } else {
@@ -1803,19 +1803,29 @@ function onResearch(id) {
   saveNow();
 }
 
-// 上の帯：章・今の研究・付与剤・補助
+// 上の帯：章・今の研究・付与剤・置くのに使う物・補助
+// 置くのに使う物：紙（図面・4章）・金箔（刻印と天窓・5章）・星のレンズ（天窓・6章）
+const TOP_MATS = [
+  ['paper', (g) => g.flags.blueprint],
+  ['leaf', (g) => g.flags.rune],
+  ['lens', (g) => g.unlocked.tool.includes('skylight')],
+];
 let topSig = '';
 function updateGameTop() {
   const g = state.g;
   const r = currentResearch(g);
   const got = g.world.research.got;
-  const sig = JSON.stringify([g.ch, r?.id, got, agentCount(g), matCount(g, 'paper'), g.flags.blueprint, subsidyReady(g), r ? 0 : g.world.stats.launched]);
+  const sig = JSON.stringify([g.ch, r?.id, got, agentCount(g), TOP_MATS.map(([id, on]) => [matCount(g, id), on(g)]), subsidyReady(g), r ? 0 : g.world.stats.launched]);
   if (sig === topSig) return;
   topSig = sig;
   $('#agent-n').textContent = fmtCount(agentCount(g));
   $('#agent').hidden = TRIAL || !g.flags.enchant; // 付与は 2章から
-  $('#paper-n').textContent = fmtCount(matCount(g, 'paper'));
-  $('#paper').hidden = TRIAL || !(g.flags.blueprint || matCount(g, 'paper') > 0); // 紙は 4章から
+  for (const [id, on] of TOP_MATS) {
+    const n = matCount(g, id);
+    const box = $(`#mat-${id}`);
+    box.querySelector('b').textContent = fmtCount(n);
+    box.hidden = TRIAL || !(on(g) || n > 0);
+  }
   const box = $('#research');
   box.replaceChildren();
   if (!r) box.append(el('span', 'muted', '研究は全部済んだ'), needChip('seed', `空へ ${g.world.stats.launched ?? 0}`));
@@ -2022,7 +2032,7 @@ function toggleAlchMode(mode) {
 function setupMode() {
   document.body.classList.toggle('trial', TRIAL);
   $('#mode-label').textContent = TRIAL ? '試し場' : TEST_CH ? `テストモード ${TEST_CH}章` : '';
-  for (const id of ['#btn-book', '#btn-shop', '#btn-records', '#research', '#agent', '#paper']) $(id).hidden = TRIAL;
+  for (const id of ['#btn-book', '#btn-shop', '#btn-records', '#research', '#agent', '#mat-paper', '#mat-leaf', '#mat-lens']) $(id).hidden = TRIAL;
   $('#btn-samples').hidden = !TRIAL;
   for (const b of document.querySelectorAll('#tabs button')) if (b.dataset.tab === 'item') b.hidden = !TRIAL;
   if (TRIAL) return;
@@ -2065,7 +2075,7 @@ function setupMode() {
     sfx,
   });
   $('#agent-icon').replaceWith(Object.assign(slotCanvas(20, (g, s) => drawItem(g, 'aliquid', 0, 0, s)), { id: 'agent-icon' }));
-  $('#paper-icon').replaceWith(Object.assign(slotCanvas(20, (g, s) => drawItem(g, 'paper', 0, 0, s)), { id: 'paper-icon' }));
+  for (const [id] of TOP_MATS) $(`#mat-${id} .mat-icon`).replaceChildren(slotCanvas(20, (g, s) => drawItem(g, id, 0, 0, s)));
   window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', () => document.hidden && saveNow());
 }

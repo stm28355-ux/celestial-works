@@ -1,6 +1,6 @@
 // 本編の窓：研究帳・店・記録・研究日誌・区画を開く。中身は src/core/game.js と progress.js から読む。
 import { ALCH, ITEMS, TOOLS } from '../core/data.js';
-import { agentCount, buySection, invCount, priceOf, sectionState, unlockSource } from '../core/game.js';
+import { agentCount, buySection, invCount, matCount, priceOf, sectionState, unlockSource } from '../core/game.js';
 import { CHAPTERS, LAST_CHAPTER_NOW, RESEARCH, sectionCost } from '../core/progress.js';
 import { CHAPTER_AIM, HINTS } from '../core/tutorial.js';
 import { el, p, slotCanvas } from './dom.js';
@@ -361,6 +361,8 @@ export function endingWindow(ui) {
 }
 
 // ---- 区画を開く ----
+// 区画の品物をためるこつ（用語集の「品物をためる」と同じ）
+const STORE_HINT = '倉庫は何でも受け取るので、合わせる前の材料まで入ってしまう。布・板・レンズだけをためるには、図面マスの出口の下に倉庫を置く。図面マスの出口は決めた物だけを出す';
 export function sectionWindow(ui, sx, sy) {
   const { g } = ui;
   const st = sectionState(g, sx, sy);
@@ -378,8 +380,10 @@ export function sectionWindow(ui, sx, sy) {
       ui.closeModal();
     });
     out.push(b);
-  } else if (st === 'poor') out.push(p('ng', `足りない：${shortOf(g, cost, true).join('・')}`));
-  else if (st === 'later') out.push(p('muted', '上の段の区画は 4章から開ける'));
+  } else if (st === 'poor') {
+    out.push(p('ng', `足りない：${shortOf(g, cost, true).join('・')}`));
+    if (Object.entries(cost.items).some(([id, n]) => matCount(g, id) < n)) out.push(p('muted', STORE_HINT));
+  } else if (st === 'later') out.push(p('muted', '上の段の区画は 4章から開ける'));
   else if (st === 'far') out.push(p('muted', '開いた区画の隣だけ開ける'));
   ui.openModal('区画を開く', out);
 }

@@ -128,8 +128,8 @@ input[type=range] { width: 200px; height: 32px; accent-color: var(--accent); cur
 
 /* ---- 本編 ---- */
 body.trial .game-only { display: none; }
-.agent.paper { color: #5b4a2e; }
-#paper-icon { background: #6b5638; border-radius: 5px; padding: 2px; box-sizing: content-box; }
+.agent.mat { color: #5b4a2e; width: 58px; }
+.mat-icon canvas { display: block; background: #6b5638; border-radius: 5px; padding: 2px; box-sizing: content-box; }
 .agent { display: flex; align-items: center; gap: 4px; font-size: 15px; color: var(--ink-violet); width: 64px; flex: none; }
 .research { display: flex; align-items: center; gap: 6px; flex: 0 1 340px; min-width: 0; overflow: hidden; background: var(--panel2); border: 1px solid var(--line); border-radius: 18px; padding: 3px 10px; white-space: nowrap; }
 .research:hover { border-color: var(--accent); }
@@ -255,5 +255,12 @@ p.ng { color: var(--ng); }
 @media (max-width: 1400px) {
   .brand small { display: none; }
   #top { gap: 12px; }
+  .silver { width: 214px; }
+  .agent, .agent.mat { width: 54px; min-width: 0; }
+}
+@media (max-width: 1150px) {
+  .brand { display: none; }
+  .silver .rate { display: none; }
+  .silver { width: 112px; }
 }
 .step-note { color: var(--ink-violet); font-size: 12.5px; font-weight: 600; margin: 4px 0; }

@@ -99,7 +99,7 @@ export function handLines(g, d) {
   lines.push(...workLines(d));
   lines.push(costLine(g, d));
   const nd = bpNeeds(g, d.id);
-  const t = [`置くたびに中身と紙1つを使い、外すと全部戻る。紙は ${matCount(g, 'paper')}、付与剤は ${agentCount(g)}`];
+  const t = [`置くたびに中身と紙1つを使い、外すと全部戻る。紙は ${matCount(g, 'paper')}、付与剤は ${agentCount(g)}${nd.leaf ? `、金箔は ${matCount(g, 'leaf')}` : ''}`];
   if (nd.coins) t.push(`手持ちに無い中身は ${fmtSilver(nd.coins)}で買う`);
   lines.push(p('', t.join('。')));
   return lines;
