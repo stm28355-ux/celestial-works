@@ -332,7 +332,7 @@ function clearAll() {
     else stuck += 1;
   }
   if (n) api.sfx.remove();
-  api.toast(stuck ? `${n} 外した。中身のある倉庫は外せない` : `${n} 外した。手持ちに戻った`, stuck ? 'ng' : '');
+  api.toast(stuck ? `${n} 外した。中身のある倉庫は残した。右で押すと中身ごと外せる` : `${n} 外した。手持ちに戻った`, stuck ? 'ng' : '');
   api.changed();
   goalTick(performance.now(), true);
 }

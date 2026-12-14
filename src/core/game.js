@@ -377,22 +377,23 @@ export function placeAt(g, x, y, hand) {
 }
 
 // 外す。据え付けの物は手持ちに戻る（付与剤も）。流れる物は消える。
-// 返す物：{ ok, why }。why：'rock' / 'empty' / 'stock'（中身のある倉庫）
-export function removeCheck(g, x, y) {
+// 返す物：{ ok, why }。why：'rock' / 'empty' / 'stock'（中身のある倉庫。force で中身ごと外せる）
+export function removeCheck(g, x, y, force = false) {
   const w = g.world;
   if (x < 0 || y < 0 || x >= w.W || y >= w.H) return { ok: false, why: 'rock' };
   const i = idx(w, x, y);
   const f = w.f[i];
   if (f?.rock) return { ok: false, why: 'rock' };
   if (f) {
-    if (f.t === 'tool' && f.k === 'store' && Object.values(f.stock).some((n) => n > 0)) return { ok: false, why: 'stock' };
+    if (f.t === 'tool' && f.k === 'store' && !force && Object.values(f.stock).some((n) => n > 0)) return { ok: false, why: 'stock' };
     return { ok: true, what: 'fixture' };
   }
   if (w.c[i]) return { ok: true, what: 'content' };
   return { ok: false, why: 'empty' };
 }
-export function removeAt(g, x, y) {
-  const chk = removeCheck(g, x, y);
+// force：中身のある倉庫も外す（中身は消える）
+export function removeAt(g, x, y, force = false) {
+  const chk = removeCheck(g, x, y, force);
   if (!chk.ok) return chk;
   const w = g.world;
   const i = idx(w, x, y);

@@ -300,7 +300,7 @@ function place(x, y) {
 function remove(x, y) {
   if (!TRIAL) {
     const r = removeAt(state.g, x, y);
-    if (!r.ok && r.why === 'stock') toast('中身のある倉庫は外せない', 'ng');
+    if (!r.ok && r.why === 'stock' && !state.popup) storeRemovePopup({ x, y });
     if (r.ok && r.what === 'fixture') state.slotsDirty = true;
     return r.ok;
   }
@@ -1149,6 +1149,7 @@ function fixtureCard(f, near) {
   if (f.k === 'store') {
     lines.push(f.out ? `出す物：${ITEMS[f.out].name}` : '出す物：なし', 'クリックで出す物を選ぶ');
     if (!TRIAL) lines.push(stockLine(f));
+    if (!TRIAL && Object.values(f.stock).some((n) => n > 0)) lines.push('右で外すと、確かめてから中身ごと消える');
   }
   if (f.k === 'desk' && !TRIAL) lines.push(researchLine());
   if (f.k === 'slope') lines.push('手が空のとき R で向きを変える');
@@ -1291,6 +1292,35 @@ function openPopup(cell) {
     }
   }
   box.append(grid);
+  showPopupAt(box, cell);
+}
+// 中身のある倉庫を外す前に、倉庫の横で確かめる
+function storeRemovePopup(cell) {
+  const w = state.world;
+  const f = w.f[idx(w, cell.x, cell.y)];
+  const box = $('#popup');
+  box.replaceChildren();
+  const title = el('b', 'ng', '中身ごと外しますか？');
+  const note = el('p', 'pop-note', `${stockLine(f)}。外すと中身は消える`);
+  const row = el('div', 'pop-row');
+  const yes = el('button', 'btn ng', '中身ごと外す');
+  const no = el('button', 'btn', 'やめる');
+  yes.addEventListener('click', () => {
+    closePopup();
+    const r = removeAt(state.g, cell.x, cell.y, true);
+    if (r.ok) {
+      state.slotsDirty = true;
+      sfx.remove();
+      toast('倉庫を外した。中身は消えた');
+    }
+  });
+  no.addEventListener('click', closePopup);
+  row.append(yes, no);
+  box.append(title, note, row);
+  showPopupAt(box, cell);
+  state.drag = null;
+}
+function showPopupAt(box, cell) {
   box.hidden = false;
   const r = box.getBoundingClientRect();
   const { sw, sh } = stageSize();
@@ -1779,11 +1809,13 @@ function updateGameTop() {
   const g = state.g;
   const r = currentResearch(g);
   const got = g.world.research.got;
-  const sig = JSON.stringify([g.ch, r?.id, got, agentCount(g), subsidyReady(g), r ? 0 : g.world.stats.launched]);
+  const sig = JSON.stringify([g.ch, r?.id, got, agentCount(g), matCount(g, 'paper'), g.flags.blueprint, subsidyReady(g), r ? 0 : g.world.stats.launched]);
   if (sig === topSig) return;
   topSig = sig;
   $('#agent-n').textContent = fmtCount(agentCount(g));
   $('#agent').hidden = TRIAL || !g.flags.enchant; // 付与は 2章から
+  $('#paper-n').textContent = fmtCount(matCount(g, 'paper'));
+  $('#paper').hidden = TRIAL || !(g.flags.blueprint || matCount(g, 'paper') > 0); // 紙は 4章から
   const box = $('#research');
   box.replaceChildren();
   if (!r) box.append(el('span', 'muted', '研究は全部済んだ'), needChip('seed', `空へ ${g.world.stats.launched ?? 0}`));
@@ -1990,7 +2022,7 @@ function toggleAlchMode(mode) {
 function setupMode() {
   document.body.classList.toggle('trial', TRIAL);
   $('#mode-label').textContent = TRIAL ? '試し場' : TEST_CH ? `テストモード ${TEST_CH}章` : '';
-  for (const id of ['#btn-book', '#btn-shop', '#btn-records', '#research', '#agent']) $(id).hidden = TRIAL;
+  for (const id of ['#btn-book', '#btn-shop', '#btn-records', '#research', '#agent', '#paper']) $(id).hidden = TRIAL;
   $('#btn-samples').hidden = !TRIAL;
   for (const b of document.querySelectorAll('#tabs button')) if (b.dataset.tab === 'item') b.hidden = !TRIAL;
   if (TRIAL) return;
@@ -2033,6 +2065,7 @@ function setupMode() {
     sfx,
   });
   $('#agent-icon').replaceWith(Object.assign(slotCanvas(20, (g, s) => drawItem(g, 'aliquid', 0, 0, s)), { id: 'agent-icon' }));
+  $('#paper-icon').replaceWith(Object.assign(slotCanvas(20, (g, s) => drawItem(g, 'paper', 0, 0, s)), { id: 'paper-icon' }));
   window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', () => document.hidden && saveNow());
 }

@@ -76,8 +76,13 @@ test('付与して置くには付与剤が1つ要り、外すと戻る。付与�
   assert.equal(agentCount(g), 1);
   assert.ok(placeAt(g, 3, 40, hand).ok);
   assert.equal(g.world.f[47 * g.world.W + 6].stock.aliquid, 4);
-  // 中身のある倉庫は外せない
+  // 中身のある倉庫はそのままでは外せない。確かめたら（force）中身ごと外れ、倉庫は手持ちに戻る
   assert.equal(removeAt(g, 6, 47).why, 'stock');
+  const before = invCount(g, 'tool', 'store');
+  assert.ok(removeAt(g, 6, 47, true).ok);
+  assert.equal(g.world.f[47 * g.world.W + 6], null);
+  assert.equal(invCount(g, 'tool', 'store'), before + 1);
+  assert.equal(agentCount(g), 0);
   // 1章では付与できない
   assert.equal(placeCheck(createGame(), 3, 40, hand).why, 'enchant');
 });
