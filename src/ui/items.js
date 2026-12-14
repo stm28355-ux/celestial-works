@@ -155,7 +155,8 @@ const ITEM_ART = {
     ctx.fill();
   },
   cloth(ctx, s) {
-    ctx.fillStyle = '#e3d6b4';
+    // 藍で染めた布（⑤：生成りの色は羊皮紙の盤で見えにくかった）
+    ctx.fillStyle = '#3a6ea5';
     poly(ctx, [
       [s * 0.14, s * 0.24],
       [s * 0.86, s * 0.18],
@@ -163,10 +164,12 @@ const ITEM_ART = {
       [s * 0.16, s * 0.78],
     ]);
     ctx.fill();
-    ctx.strokeStyle = '#a8946a';
+    ctx.strokeStyle = '#173253';
     ctx.lineWidth = Math.max(1, s * 0.05);
+    ctx.stroke();
+    ctx.strokeStyle = '#a9c8ea';
     line(ctx, s * 0.16, s * 0.5, s * 0.85, s * 0.48);
-    ctx.fillStyle = '#b8a47a';
+    ctx.fillStyle = '#cfe0f2';
     for (let k = 0; k < 4; k++) {
       ctx.fillRect(s * (0.26 + k * 0.16), s * 0.32, s * 0.05, s * 0.05);
       ctx.fillRect(s * (0.3 + k * 0.14), s * 0.62, s * 0.05, s * 0.05);

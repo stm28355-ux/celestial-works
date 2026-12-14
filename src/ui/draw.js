@@ -205,11 +205,11 @@ function wallArt(ctx, s, bx, by, nb = {}) {
   ctx.restore();
   ctx.strokeStyle = INK;
   ctx.lineWidth = Math.max(1.2, s * 0.07);
-  const j = (k) => (hash(bx, by, k) - 0.5) * s * 0.05;
-  if (!nb.u) line(ctx, 0, j(1), s, j(2));
-  if (!nb.d) line(ctx, 0, s + j(3), s, s + j(4));
-  if (!nb.l) line(ctx, j(5), 0, j(6), s);
-  if (!nb.r) line(ctx, s + j(7), 0, s + j(8), s);
+  // 縁はまっすぐな線（⑤：揺らすとガタガタに見える）
+  if (!nb.u) line(ctx, 0, 0, s, 0);
+  if (!nb.d) line(ctx, 0, s, s, s);
+  if (!nb.l) line(ctx, 0, 0, 0, s);
+  if (!nb.r) line(ctx, s, 0, s, s);
 }
 
 // 羊皮紙の地（粒・方眼）。1マスずつ。しみは盤ごとに後から重ねる
@@ -285,16 +285,22 @@ export function drawMachine(ctx, f, x, y, s, glow = 0) {
     ctx.strokeStyle = ATTRS[f.rune].color;
     drawMark(ctx, f.rune, x + s * 0.78, y + s * 0.22, s * 0.15);
   }
-  // 泉の口
+  // 泉の口：水を出す側に、濃い縁の青い矢印と水の粒（⑤：向きが分かりにくかった）
   if (f.m === 'undine') {
-    ctx.fillStyle = '#9cc6ff';
-    const mx = f.dir > 0 ? x + s * 0.96 : x + s * 0.04;
+    const d = f.dir > 0 ? 1 : -1;
+    const bx = d > 0 ? x + s * 0.7 : x + s * 0.3;
+    ctx.save();
+    ctx.fillStyle = '#2f86e0';
+    ctx.strokeStyle = '#13294a';
+    ctx.lineWidth = Math.max(1, s * 0.05);
     ctx.beginPath();
-    ctx.moveTo(mx, y + s * 0.4);
-    ctx.lineTo(mx + f.dir * s * 0.12, y + s * 0.5);
-    ctx.lineTo(mx, y + s * 0.6);
+    ctx.moveTo(bx, y + s * 0.3);
+    ctx.lineTo(bx + d * s * 0.3, y + s * 0.5);
+    ctx.lineTo(bx, y + s * 0.7);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
   stateBadge(ctx, f.st, x, y, s);
 }

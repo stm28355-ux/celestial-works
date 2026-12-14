@@ -93,3 +93,20 @@ test('人の順：段のあるお手本（2〜6章）は、形を全部置いて
     }
   }
 });
+
+test('見本を置く所：前の工房とぶつかるときは、空いた所へずらし、ずらした所で済む', async () => {
+  const { autoAnchor, fitAt, guideAnchor } = await import('../src/core/tutorial.js');
+  const g = createGame({ testCh: 4 });
+  runResearch(g, GUIDES.paper); // 紙の工房を残したまま、次の研究へ
+  assert.equal(currentResearch(g).id, 'bp');
+  const before = fitAt(g, 'bp', GUIDES.bp.at);
+  autoAnchor(g, 'bp');
+  const at = guideAnchor(g, 'bp');
+  const f = fitAt(g, 'bp', at);
+  assert.equal(f.ok, true);
+  assert.equal(f.hits, 0);
+  if (before.hits) assert.notDeepEqual(at, GUIDES.bp.at);
+  // ずらした所でも、人の順で済む
+  const r = runAsHuman(g, { ...GUIDES.bp, at, keep: true }, 8 * 600);
+  assert.equal(r.done, true);
+});

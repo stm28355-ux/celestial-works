@@ -4,7 +4,8 @@ import { ALCH, ATTRS, ITEMS, TOOLS } from '../core/data.js';
 import { agentCount, currentResearch, placeAt, placeCheck, removeAt } from '../core/game.js';
 import { CHAPTERS, LAST_CHAPTER_NOW, RESEARCH } from '../core/progress.js';
 import { idx } from '../core/world.js';
-import { CHAPTER_AIM, HINTS, dropOrder, ghostCheck } from '../core/tutorial.js';
+import { CHAPTER_AIM, HINTS, autoAnchor, dropOrder, fitAt, ghostCheck, ghostOf, guideAnchor, setGuideAt } from '../core/tutorial.js';
+import { parseRows } from '../core/bot.js';
 import { needChip } from './book.js';
 import { el, p, slotCanvas } from './dom.js';
 import { drawBlueprint, drawDesignDesk, drawMachine, drawReagent, drawTool } from './draw.js';
@@ -31,7 +32,9 @@ function sync() {
     gs.ptr = 0;
     gs.show = gs.on;
     gs.ran = false;
+    gs.moving = null;
   }
+  if (id && gs.on) autoAnchor(api.g, id); // 前に作った工房とぶつからない所へ
   gs.check = id && gs.on ? ghostCheck(api.g, id, { running: gs.ran }) : null;
   // 燃料の畑が一度回ったら、残りの見本を出したままにする
   if (gs.check?.staged && gs.check.running && !gs.ran) {
@@ -61,6 +64,8 @@ export function goalTick(now, force = false) {
     agentCount(g),
     c && c.groups.map((gr) => gr.left),
     c && c.running,
+    c && c.at,
+    !!gs.moving,
     c && c.clear,
     c && c.setouts.length,
     Object.keys(g.bps ?? {}),
@@ -155,6 +160,50 @@ function render() {
     goalTick(performance.now(), true);
   });
   box.append(t);
+  if (gs.on && gs.check) {
+    const mv = el('button', 'btn small goal-toggle', gs.moving ? '置く所を盤でクリック' : '見本を動かす');
+    mv.title = '見本を盤の好きな所へ動かす。クリックで置き、右クリックか Esc でやめる';
+    mv.classList.toggle('on', !!gs.moving);
+    mv.addEventListener('click', () => (gs.moving ? ghostMoveEnd(false) : ghostMoveStart()));
+    box.append(mv);
+  }
+}
+
+// ---- 見本を動かす（⑤：作った工房を壊さず、空いた所に次の見本を置く） ----
+function guideSize() {
+  const rows = parseRows(GUIDES[gs.id].layout);
+  return { w: Math.max(...rows.map((r) => r.length)), h: rows.length };
+}
+export function ghostMoving() {
+  return !!gs.moving;
+}
+function ghostMoveStart() {
+  gs.moving = { at: guideAnchor(api.g, gs.id) };
+  api.toast('見本を置く所を盤でクリック。右クリックか Esc でやめる');
+  goalTick(performance.now(), true);
+}
+// マウスのマスを見本の下の真ん中にする（床を合わせやすい）
+export function ghostMoveTo(cell) {
+  if (!gs.moving || !cell) return;
+  const { w, h } = guideSize();
+  gs.moving.at = [cell.x - Math.floor(w / 2), cell.y - h + 1];
+}
+export function ghostMoveEnd(ok) {
+  if (!gs.moving) return;
+  if (ok) {
+    const f = fitAt(api.g, gs.id, gs.moving.at);
+    if (!f.ok) {
+      api.toast('ここには置けない。開いた区画の中に収める', 'ng');
+      return;
+    }
+    setGuideAt(api.g, gs.id, gs.moving.at);
+    gs.show = false;
+    api.sfx.place();
+    if (f.hits) api.toast(`ぶつかる物が ${f.hits} ある。赤い × の所は外す`, 'ng');
+  }
+  gs.moving = null;
+  api.changed?.();
+  goalTick(performance.now(), true);
 }
 
 function stepRow(drawFn, text, left, onPick, extra) {
@@ -178,6 +227,7 @@ function stepsBox(c) {
     const all = el('button', 'btn small', 'まとめて外す');
     all.addEventListener('click', clearAll);
     box.append(stepRow((ctx, s) => crossArt(ctx, 0, 0, s), '見本と違う物を外す', c.clear, null, all));
+    box.append(p('step-note', '前の工房を残したいときは、区画を開いて「見本を動かす」で空いた所へ'));
   }
   const short = c.agentsNeeded - agentCount(g);
   if (short > 0) box.append(p('step-warn', `付与剤が ${short} 足りない。ほかで付与して置いた物を外すと、付与剤が戻る`));
@@ -193,7 +243,7 @@ function stepsBox(c) {
         go.title = '見本の工房を囲んだ図面の机を開く';
         go.disabled = made;
         go.addEventListener('click', () => {
-          const [ax, ay] = GUIDES[gs.id].at;
+          const [ax, ay] = guideAnchor(api.g, gs.id);
           const rows = parseFrame(bp.layout);
           const x0 = ax + bp.frame[0];
           const y0 = ay + bp.frame[1];
@@ -306,6 +356,33 @@ export function drawGhost(ctx, view, time) {
   const c = gs.check;
   if (!gs.on || !c) return;
   const cs = view.cs;
+  if (gs.moving) {
+    const gh = ghostOf(gs.id, gs.moving.at);
+    const fit = fitAt(api.g, gs.id, gs.moving.at);
+    const { w, h } = guideSize();
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    for (const cell of gh.cells) {
+      if (cell.tok === '.') continue;
+      const px = view.ox + cell.x * cs;
+      const py = view.oy + cell.y * cs;
+      if (cell.tok === '#') {
+        ctx.fillStyle = 'rgba(120,80,40,0.35)';
+        ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
+        continue;
+      }
+      const hand = c.groups.find((gr) => gr.tok === cell.tok)?.hand;
+      if (hand) drawPiece(ctx, hand, px, py, cs);
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = !fit.ok ? '#d0342c' : fit.hits ? '#c77d14' : '#2e8a4f';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(view.ox + gs.moving.at[0] * cs, view.oy + gs.moving.at[1] * cs, w * cs, h * cs);
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   for (const cell of c.cells) {
     if (cell.state === 'ok') continue;

@@ -7,6 +7,7 @@ import { ALCH } from './data.js';
 import { RUN_AETHER, guideAether, handOf, parseRows } from './bot.js';
 import { GUIDES } from './guides.js';
 import { cellToken, idx } from './world.js';
+import { SEC_H } from './progress.js';
 
 export const CHAPTER_AIM = {
   1: '素の錬金素材を手で落として、何が起きるかを覚える章。自動で回るのは2章から',
@@ -186,10 +187,10 @@ function rank(tok) {
 }
 
 // 見本の形：{ at, cells: [{ x, y, tok }], drops: [{ x, y, m, t }], boot }。drops は落とす順
-export function ghostOf(id) {
+export function ghostOf(id, at) {
   const gd = GUIDES[id];
   if (!gd) return null;
-  const [ax, ay] = gd.at;
+  const [ax, ay] = at ?? gd.at;
   const cells = [];
   // 燃料の畑のあるお手本：最初の段（燃料の畑だけ）に無いマスは later（畑が回ってから置く）
   const st0 = gd.gen ? parseRows(gd.stages[0].layout) : null;
@@ -220,11 +221,12 @@ export function ghostOf(id) {
 // groups：置く物ごとの残り（置く順）
 // opt.running：燃料の畑がもう回った（画面が覚えておく）
 export function ghostCheck(g, id, opt = {}) {
-  const gh = ghostOf(id);
+  const at = guideAnchor(g, id);
+  const gh = ghostOf(id, at);
   if (!gh) return null;
   const w = g.world;
   const staged = gh.cells.some((c) => c.later);
-  const running = !staged || !!opt.running || guideAether(g, GUIDES[id]) >= RUN_AETHER;
+  const running = !staged || !!opt.running || guideAether(g, { ...GUIDES[id], at }) >= RUN_AETHER;
   const cells = [];
   const groups = new Map();
   const setouts = [];
@@ -278,4 +280,56 @@ export function dropOrder(drops) {
 
 export function reagentName(m) {
   return ALCH[m].short;
+}
+
+// ---- 見本を置く所（⑤：好きな所に置ける。前に作った工房を壊さずに済むよう、空いた所を探す） ----
+// 今の見本の左上。人が決めた所（g.guideAt）が無ければ、お手本の決まった所
+export function guideAnchor(g, id) {
+  return g.guideAt?.[id] ?? GUIDES[id]?.at ?? null;
+}
+// at に見本を置いたとき：ok（盤の中で開いた区画だけ）と、ぶつかる物の数（見本と違う物）
+export function fitAt(g, id, at) {
+  const gd = GUIDES[id];
+  const w = g.world;
+  let hits = 0;
+  const rows = parseRows(gd.layout);
+  for (let dy = 0; dy < rows.length; dy++)
+    for (let dx = 0; dx < rows[dy].length; dx++) {
+      const x = at[0] + dx;
+      const y = at[1] + dy;
+      if (x < 0 || y < 0 || x >= w.W || y >= w.H) return { ok: false, hits };
+      const f = w.f[idx(w, x, y)];
+      if (f?.rock) return { ok: false, hits };
+      const tok = rows[dy][dx];
+      if (tok === '天' && y >= SEC_H) return { ok: false, hits }; // 天窓はいちばん上の段
+      if (!f) continue;
+      const cur = cellToken(f, null);
+      if (cur === tok || (tok.startsWith('倉') && cur.startsWith('倉'))) continue;
+      hits += 1;
+    }
+  return { ok: true, hits };
+}
+// 研究が始まったとき：決まった所に物があれば、いちばん近い空いた所へ見本をずらす
+export function autoAnchor(g, id) {
+  const gd = GUIDES[id];
+  if (!gd || g.guideAt?.[id]) return;
+  const f0 = fitAt(g, id, gd.at);
+  if (f0.ok && f0.hits === 0) return;
+  const w = g.world;
+  const rows = parseRows(gd.layout);
+  const h = rows.length;
+  const wd = Math.max(...rows.map((r) => r.length));
+  // ぶつかる物がいちばん少ない所（同じなら決まった所に近い方）。空いた所が無ければ、外す物が少ない所
+  let best = f0.ok ? { hits: f0.hits, d: 0, at: gd.at } : null;
+  for (let y = 0; y + h <= w.H; y++)
+    for (let x = 0; x + wd <= w.W; x++) {
+      const d = Math.abs(x - gd.at[0]) + Math.abs(y - gd.at[1]) * 2; // 床（下）に近い方を少し好む
+      if (best && (best.hits === 0 && d >= best.d)) continue;
+      const f = fitAt(g, id, [x, y]);
+      if (f.ok && (!best || f.hits < best.hits || (f.hits === best.hits && d < best.d))) best = { hits: f.hits, d, at: [x, y] };
+    }
+  if (best) setGuideAt(g, id, best.at);
+}
+export function setGuideAt(g, id, at) {
+  g.guideAt = { ...(g.guideAt ?? {}), [id]: at };
 }

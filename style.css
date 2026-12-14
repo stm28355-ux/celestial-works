@@ -23,9 +23,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #app {
   display: grid;
   height: 100vh;
-  grid-template-rows: 48px 1fr auto;
+  grid-template-rows: 48px 1fr;
   grid-template-columns: minmax(0, 1fr) 280px;
-  grid-template-areas: "top top" "stage side" "hand side";
+  grid-template-areas: "top top" "stage side";
 }
 
 #top { grid-area: top; display: flex; align-items: center; gap: 18px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0; }
@@ -81,7 +81,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 kbd { display: inline-block; min-width: 18px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: 11px system-ui; text-align: center; margin: 0 2px 0 6px; }
 .keys kbd:first-child { margin-left: 0; }
 
-#hand { grid-area: hand; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 10px 8px; min-width: 0; position: relative; }
+/* 手持ちは盤の上に浮かせた窓。つまみで好きな所へ動かせる（⑤） */
+#hand { position: fixed; z-index: 6; left: 12px; bottom: 12px; width: max-content; max-width: calc(100vw - 316px); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 20px rgba(60,40,20,.28); padding: 6px 10px 8px; min-width: 0; }
+#hand-grip { display: grid; place-items: center; width: 22px; min-height: 32px; cursor: grab; border-radius: 6px; margin-right: 2px; touch-action: none; }
+#hand-grip:hover { background: var(--panel2); }
+#hand.drag #hand-grip { cursor: grabbing; }
+#hand.low-room #sub { bottom: auto; top: calc(100% + 6px); }
 #tabs { display: flex; gap: 4px; margin-bottom: 6px; min-height: 34px; }
 #tabs button { background: transparent; border: 1px solid var(--line); border-radius: 8px 8px 0 0; padding: 4px 14px; color: var(--muted); }
 #tabs button.on { background: var(--panel2); color: var(--text); border-color: var(--accent); }

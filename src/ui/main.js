@@ -26,7 +26,7 @@ import { createWorld, fromLayout, idx, makeTool } from '../core/world.js';
 import { VERSION } from '../version.js';
 import { endingWindow, journalWindow, needChip, recordsWindow, researchBook, sectionWindow, shopWindow, tabRow } from './book.js';
 import { el, slotCanvas } from './dom.js';
-import { drawGhost, ghostHover, goalTick, initGoal, noteDrop } from './goal.js';
+import { drawGhost, ghostHover, ghostMoveEnd, ghostMoveTo, ghostMoving, goalTick, initGoal, noteDrop } from './goal.js';
 import { drawBlueprint, drawBoard, drawDesignDesk, drawMachine, drawReagent, drawTool, paperArt, rockArt as drawRock, stateBadge, toolState } from './draw.js';
 import { cellLines, designWindow, dropBlueprint, handLines } from './design.js';
 import { BP_MAX, perMinute } from '../core/blueprint.js';
@@ -40,7 +40,7 @@ import { initAudio, setVolume, sfx } from './sound.js';
 
 // ②で決めた：刻みは 8/秒（D1）、1マス 24px で大きさは変えない（D4、ホイールは持ち替えに）
 const TICK_RATE = 8;
-const CELL = 24;
+const CELL = 36; // ⑤：見やすいよう 24 の 1.5 倍
 const TRIAL_W = 40;
 const TRIAL_H = 22;
 const SPEEDS = [1, 2, 4];
@@ -429,6 +429,11 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const cell = cellAt(px, py);
   if (!cell) return;
+  if (ghostMoving()) {
+    ghostMoveTo(cell);
+    ghostMoveEnd(e.button === 0);
+    return;
+  }
   if (state.framing) {
     if (e.button === 2) toggleFraming();
     else if (e.button === 0) state.framing = { a: cell, b: cell };
@@ -460,6 +465,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
   const cell = cellAt(px, py);
   state.hover = cell;
+  if (ghostMoving()) ghostMoveTo(cell);
   if (state.framing?.a && cell) state.framing.b = clampFrame(state.framing.a, cell);
   if (state.drag && cell && (cell.x !== state.drag.last.x || cell.y !== state.drag.last.y)) {
     state.drag.moved = true;
@@ -504,11 +510,68 @@ function cycleHand(step) {
 canvas.addEventListener('wheel', onWheel, { passive: false });
 $('#hand').addEventListener('wheel', onWheel, { passive: false });
 
+// ---- 手持ちの窓を動かす（⑤：錬金素材と道具が盤から遠かった）。置いた所は覚えておく ----
+const HAND_POS_KEY = 'celestial-works-hand-pos';
+function placeHand(pos) {
+  const hand = $('#hand');
+  if (!pos) {
+    hand.style.left = '';
+    hand.style.top = '';
+    hand.style.bottom = '';
+  } else {
+    const r = hand.getBoundingClientRect();
+    const x = Math.max(0, Math.min(window.innerWidth - r.width, pos.x));
+    const y = Math.max(48, Math.min(window.innerHeight - r.height, pos.y));
+    hand.style.left = `${x}px`;
+    hand.style.top = `${y}px`;
+    hand.style.bottom = 'auto';
+  }
+  // 上の方に置いたら、落とす素の列は手持ちの下に出す
+  hand.classList.toggle('low-room', hand.getBoundingClientRect().top < 140);
+}
+function savedHandPos() {
+  try {
+    return JSON.parse(localStorage.getItem(HAND_POS_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+{
+  const grip = $('#hand-grip');
+  let drag = null;
+  grip.addEventListener('pointerdown', (e) => {
+    const r = $('#hand').getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    grip.setPointerCapture(e.pointerId);
+    $('#hand').classList.add('drag');
+    e.preventDefault();
+  });
+  grip.addEventListener('pointermove', (e) => {
+    if (drag) placeHand({ x: e.clientX - drag.dx, y: e.clientY - drag.dy });
+  });
+  const end = () => {
+    if (!drag) return;
+    drag = null;
+    $('#hand').classList.remove('drag');
+    const r = $('#hand').getBoundingClientRect();
+    localStorage.setItem(HAND_POS_KEY, JSON.stringify({ x: r.left, y: r.top }));
+  };
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+  grip.addEventListener('dblclick', () => {
+    localStorage.removeItem(HAND_POS_KEY);
+    placeHand(null);
+  });
+  window.addEventListener('resize', () => placeHand(savedHandPos()));
+  requestAnimationFrame(() => placeHand(savedHandPos()));
+}
+
 window.addEventListener('keydown', (e) => {
   const k = e.key;
   if (e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+R などはブラウザに任せる
   if (k === 'Escape') {
     if (!$('#modal').hidden) closeModal();
+    else if (ghostMoving()) ghostMoveEnd(false);
     else if (state.popup) closePopup();
     else if (state.framing) toggleFraming();
     else selectHand(null);
